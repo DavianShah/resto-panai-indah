@@ -1,0 +1,51 @@
+export const STRINGS = {
+  title: 'Resto Panai Indah',
+  subtitle: 'Empat belas hari meneruskan rumah makan keluarga.',
+  newGame: 'Main Baru',
+  continueGame: 'Lanjut',
+  importSave: 'Import',
+  exportSave: 'Export',
+  settings: 'Pengaturan',
+  namePrompt: 'Nama kau siapa?',
+  namePlaceholder: 'Buyung',
+  start: 'Mulai Hari Pertama',
+  skipIntro: 'Lewati',
+  intro: [
+    'Apak jatuh sakit di kampung. Rumah makan Panai Indah — yang dibangun Amak dari gerobak kecil — kini di tangan kau.',
+    'Empat belas hari. Belanja pagi-pagi, masak sebelum jam sepuluh, layani pelanggan, tutup kas, lalu jaga hati keluarga di malam hari.',
+    'Uni masih ragu kau sanggup. Da Jon setia, tapi perutnya juga harus kenyang. Amak hanya berpesan: "Randang itu sabar, Nak."',
+  ],
+  phases: { belanja: 'Belanja', masak: 'Masak', jualan: 'Jualan', tutup: 'Tutup Kas', malam: 'Malam', ending: 'Selesai' },
+  career: ['Anak Bawang', 'Juru Kas', 'Pengelola', 'Penerus'],
+  npcs: { amak: 'Amak', uni: 'Uni', dajon: 'Da Jon' },
+  skills: { masak: 'Masak', dagang: 'Dagang', ngobrol: 'Ngobrol' },
+  stats: { hunger: 'Kenyang', energy: 'Tenaga', mood: 'Hati', health: 'Sehat' },
+  critical: 'Kritis',
+  cash: 'Kas',
+  debt: 'Utang',
+  reputation: 'Reputasi',
+  day: 'Hari',
+  pause: 'Jeda',
+  resume: 'Lanjut Main',
+  backToTitle: 'Ke Judul',
+  confirm: 'Ya, lanjut',
+  cancel: 'Batal',
+  endings: {
+    jaya_bareng: { title: 'Jaya Bareng', body: 'Resto Panai Indah ramai, kas sehat, dan keluarga tertawa di meja yang sama. Amak menepuk bahumu: "Kau memang penerus Apak."' },
+    juragan_sepi: { title: 'Juragan Sepi', body: 'Kas penuh, etalase kinclong — tapi meja keluarga terasa jauh. Uang datang, hangatnya pergi.' },
+    warung_hangat: { title: 'Warung Hangat', body: 'Kas pas-pasan, tapi Amak, Uni, dan Da Jon berdiri di sisimu. Warung ini masih punya rumah.' },
+    bertahan: { title: 'Bertahan', body: 'Empat belas hari terlewati dengan napas tersengal. Panai Indah belum jatuh — itu saja sudah kemenangan kecil.' },
+    gulung_tikar: { title: 'Gulung Tikar', body: 'Kas kosong dua pagi berturut-turut. Etalase ditutup, tikar digulung. Amak memelukmu: "Kita mulai lagi dari gerobak, Nak."' },
+  },
+  achievements: {
+    rendang_pertama: 'Rendang Pertama', ludes: 'Ludes!', anak_berbakti: 'Anak Berbakti',
+    akur: 'Akur', juragan: 'Juragan', tukang_ngutangin: 'Tukang Ngutangin',
+  },
+  upgrades: {
+    etalase: 'Pelanggan +10%', kipas: 'Reputasi +1 tiap tutup kas',
+    kompor: 'Masak 25% lebih cepat', kasur: 'Tidur lebih nyenyak (+15 tenaga)',
+  },
+} as const
+export function formatRupiah(amount: number): string {
+  return 'Rp' + Math.round(amount).toLocaleString('id-ID')
+}

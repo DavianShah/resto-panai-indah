@@ -1,0 +1,22 @@
+
+> resto-panai-indah@0.1.0 sim
+> tsx scripts/simulate.ts
+
+
+Strategi wajar (1000 run)
+  warung_hangat: 656 (65.6%)
+  jaya_bareng: 344 (34.4%)
+  rata-rata kas bersih akhir: Rp1.189.577
+  rata-rata porsi terjual: 446
+
+Strategi hemat (1000 run)
+  juragan_sepi: 983 (98.3%)
+  bertahan: 17 (1.7%)
+  rata-rata kas bersih akhir: Rp1.707.033
+  rata-rata porsi terjual: 421
+
+Strategi premium (1000 run)
+  jaya_bareng: 980 (98.0%)
+  warung_hangat: 20 (2.0%)
+  rata-rata kas bersih akhir: Rp2.264.544
+  rata-rata porsi terjual: 376
