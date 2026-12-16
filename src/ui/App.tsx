@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import { TYCOON, type AdId, type ExpansionId, type FacilityId, type GoodId, type StaffId } from '../data/balance'
-import { DISH_IDS, MISSIONS, capacity, cookBatchesLeft, menuMetrics, monthlyBills, nextGoal, wealth } from '../core/tycoon'
+import { DISH_IDS, MISSIONS, SIDE_PLOT_IDS, capacity, cookBatchesLeft, menuMetrics, monthlyBills, nextGoal, stockAlerts, stockAlertText, wealth } from '../core/tycoon'
 import { useGameStore, type Panel } from '../store/game-store'
 import { GameCanvas } from '../scenes/GameCanvas'
 import { Icon } from './icons'
@@ -80,7 +80,7 @@ function Hud() {
     <div className="bottom-nav">
       {nav('none','home','Resto')}
       {nav('candidates','users','Calon', g.candidates.length)}
-      {nav('dishes','bowl','Menu', menuMetrics(g).stockout ? 1 : 0)}
+      {nav('dishes','bowl','Menu', stockAlerts(g).length)}
       {nav('assets','box','Aset')}
       {nav('finance','wallet','Keuangan')}
       <button className="nav-step" onClick={()=>setSpeed(speed===1?3:speed===3?10:1)}><Icon name="fast"/><small>x{speed}</small></button>
@@ -131,6 +131,7 @@ function Dishes() {
     Dapur bisa masak <b>{batchesLeft} batch lagi</b> hari ini{g.staff.includes('juruMasak')?' · juru masak auto-masak tiap pagi':''}
     {g.facilities.includes('dapur')?' · dapur besar: batch 35 porsi':''}.</p>
     {mm.stockout && <p className="warn">Etalase kosong! Beli bahan lalu masak, pelanggan pulang kecewa.</p>}
+    {stockAlerts(g).map((a)=><p key={`${a.dish}-${a.kind}`} className="warn">⚠ {stockAlertText(a)}</p>)}
     <div className="dish-grid">
     {DISH_IDS.map((id)=>{
       const d = TYCOON.menu.dishes[id]; const m = g.menu[id]
@@ -190,7 +191,7 @@ function Dishes() {
 }
 
 function Assets() {
-  const g = useGameStore((s)=>s.game); const build = useGameStore((s)=>s.build); const buyFacility = useGameStore((s)=>s.buyFacility); const toggleStaff = useGameStore((s)=>s.toggleStaff); const maintain = useGameStore((s)=>s.maintain)
+  const g = useGameStore((s)=>s.game); const build = useGameStore((s)=>s.build); const buySidePlot = useGameStore((s)=>s.buySidePlot); const buyFacility = useGameStore((s)=>s.buyFacility); const toggleStaff = useGameStore((s)=>s.toggleStaff); const maintain = useGameStore((s)=>s.maintain)
   if (!g) return null
   return <div className="panel"><h2>Aset & Fasilitas</h2>
     <p>Kapasitas {capacity(g)} meja · Tukang {g.constructions.length}/{g.workers} proyek</p>
@@ -200,6 +201,16 @@ function Assets() {
       return <div key={id} className={`row ${g.level<ex.minLevel&&!done?'locked':''}`}><span className="grow"><b>{ex.name}</b><br/><small>{rp(ex.cost)} · +{ex.capacity} meja · {ex.buildDays} hari{g.level<ex.minLevel?` · Lv ${ex.minLevel}`:''}</small></span>
       {done?<span className="tag gold">Selesai</span>:prog?<span className="tag">Dibangun · {prog.daysLeft} hari</span>:
       <button className="primary small" disabled={g.level<ex.minLevel||g.cash<ex.cost} onClick={()=>build(id)}>Bangun</button>}</div>})}
+    <h3>Beli bangunan sebelah — teras meja luar</h3>
+    <p>Bangunan persis di samping resto bisa dibeli: direnovasi jadi teras terbuka, pelanggan duduk makan di luar, resto makin besar.</p>
+    {SIDE_PLOT_IDS.map((id)=>{
+      const def = TYCOON.sidePlots[id]; const plot = g.sidePlots[id]
+      return <div key={id} className={`row ${g.level<def.minLevel&&plot.status==='neighbour'?'locked':''}`}>
+        <span className="grow"><b>{def.name}</b><br/>
+        <small>{rp(def.cost)} · renovasi {def.buildDays} hari · +{def.capacity} meja luar · ±{rpShort(def.incomePerDay)}/hari · operasional {rpShort(def.upkeep)}/bln{g.level<def.minLevel?` · Lv ${def.minLevel}`:''}</small></span>
+        {plot.status==='open'?<span className="tag gold">Teras buka</span>:plot.status==='building'?<span className="tag">Renovasi · {plot.daysLeft} hari</span>:
+        <button className="primary small" disabled={g.level<def.minLevel||g.cash<def.cost} onClick={()=>buySidePlot(id)}>Beli & Renovasi</button>}
+      </div>})}
     <h3>Fasilitas</h3>
     {(Object.entries(TYCOON.facilities) as [FacilityId, typeof TYCOON.facilities[FacilityId]][]).map(([id,f])=>
       <div key={id} className={`row ${g.level<f.minLevel?'locked':''}`}><span className="grow"><b>{f.name}</b><br/><small>{rp(f.cost)} · rawat {rpShort(f.upkeep)}/bln · rep +{f.rep}{g.level<f.minLevel?` · Lv ${f.minLevel}`:''}</small></span>
@@ -369,6 +380,10 @@ function Closing() {
 
 export function App() {
   const screen = useGameStore((s)=>s.screen); const panel = useGameStore((s)=>s.panel)
+  const setPanel = useGameStore((s)=>s.setPanel)
+  const autoContinue = useGameStore((s)=>s.autoContinue)
+  // Returning player with a save: straight into the game, no name ask.
+  useEffect(()=>{ autoContinue() },[autoContinue])
   const toasts = useGameStore((s)=>s.toasts); const minigame = useGameStore((s)=>s.minigame)
   const tickReal = useGameStore((s)=>s.tickReal); const saveWarning = useGameStore((s)=>s.saveWarning)
   const last = useRef(performance.now())
@@ -382,6 +397,7 @@ export function App() {
     <Hud/>
     {saveWarning && <div className="save-banner">Progres nggak tersimpan — ekspor save dari Menu.</div>}
     {panel!=='none' && <div className="action-area">
+      <button className="panel-close" aria-label="Tutup panel" onClick={()=>setPanel('none')}>✕</button>
       {panel==='dishes' && <Dishes/>}{panel==='candidates' && <Candidates/>}{panel==='assets' && <Assets/>}{panel==='finance' && <Finance/>}
       {panel==='missions' && <Missions/>}{panel==='shop' && <Shop/>}{panel==='loans' && <Loans/>}
       {panel==='invest' && <Invest/>}{panel==='jobs' && <Jobs/>}{panel==='messages' && <Messages/>}

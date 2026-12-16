@@ -98,7 +98,7 @@ describe('menu & dapur', () => {
     s = T.unlockDish(s, 'rendang').state
     s = T.setDishPrice(s, 'rendang', 28_000).state
     const back = parseSave(serializeSave(s))
-    expect(back.state?.schemaVersion).toBe(3)
+    expect(back.state?.schemaVersion).toBe(4)
     expect(back.state?.menu.rendang.unlocked).toBe(true)
     expect(back.state?.menu.rendang.price).toBe(28_000)
     // v2 save: strip menu/daily/stats additions, set version 2 + priceLevel
@@ -111,7 +111,7 @@ describe('menu & dapur', () => {
     delete stats['portionsSold']; delete stats['dishesUnlocked']
     const migrated = parseSave(JSON.stringify(raw))
     expect(migrated.error).toBeUndefined()
-    expect(migrated.state?.schemaVersion).toBe(3)
+    expect(migrated.state?.schemaVersion).toBe(4)
     expect(migrated.state?.menu.telur_dadar.unlocked).toBe(true)
     expect(migrated.state?.menu.telur_dadar.price).toBe(12_000) // 10rb x1.2
     expect(migrated.state?.cash).toBe(15_000_000)

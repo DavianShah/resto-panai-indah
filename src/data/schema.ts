@@ -5,7 +5,7 @@ const candidate = z.object({
   traits: z.array(z.string()), hidden: z.string(), patienceDays: z.number(), revealed: z.boolean(),
 })
 export const tycoonSchema = z.object({
-  schemaVersion: z.literal(3), savedAt: z.string(), rng: z.number().int().min(0).max(0xffffffff),
+  schemaVersion: z.literal(4), savedAt: z.string(), rng: z.number().int().min(0).max(0xffffffff),
   name: z.string().min(1).max(24), month: z.number().int().min(1), day: z.number().int().min(1).max(31),
   minute: z.number().min(0).max(1440), totalDays: z.number().int().min(0),
   cash: z.number(), bintang: z.number().min(0), reputation: stat, xp: z.number().min(0),
@@ -18,6 +18,7 @@ export const tycoonSchema = z.object({
   built: z.array(z.string()), constructions: z.array(z.object({ id: z.string(), daysLeft: z.number() })),
   workers: z.number().int().min(1),
   branches: z.array(z.object({ id: z.string(), status: z.enum(['broken', 'building', 'open']), daysLeft: z.number() })).optional(),
+  sidePlots: z.record(z.string(), z.object({ status: z.enum(['neighbour', 'building', 'open']), daysLeft: z.number() })).optional(),
   menu: z.record(z.string(), z.object({
     unlocked: z.boolean(), price: z.number().min(0), quality: stat,
     bahan: z.number().min(0), sajian: z.number().min(0),

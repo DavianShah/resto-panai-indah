@@ -4,9 +4,25 @@ import { bike, car } from './actors'
 import { drawBuilding, type BSpec } from './building-art'
 import { PARKED_CARS } from './traffic'
 import { BRANCH_PLOTS, drawBranchPlot, type BranchPlot, type BranchStatus } from './branch-art'
-import { TYCOON, type BranchId } from '../data/balance'
+import { TYCOON, type BranchId, type SidePlotId } from '../data/balance'
 
 export type BranchStatusMap = Partial<Record<BranchId, BranchStatus>>
+export type SidePlotStatus = 'neighbour' | 'building' | 'open'
+export type SidePlotStatusMap = Partial<Record<SidePlotId, SidePlotStatus>>
+const sideStatus = (m: SidePlotStatusMap | undefined, id: SidePlotId): SidePlotStatus => m?.[id] ?? 'neighbour'
+/** Which CORE building is a buyable side plot (Tanaka: bangunan
+ * sebelah resto bisa dibeli -> teras meja luar). */
+const sidePlotOf = (b: BSpec): SidePlotId | null =>
+  b.label === 'RUMAH UNI' ? 'rumahUni' : b.label === 'KOS PUTRA' ? 'kosPutra' : null
+/** Outdoor table spots per side plot (shared with scene diners). */
+export const SIDE_TABLES: Record<SidePlotId, [number, number][]> = {
+  rumahUni: [[-2.0, 2.3], [-1.0, 3.7], [0.7, 2.7]],
+  kosPutra: [[9.7, 2.4], [11.3, 3.6], [12.7, 2.2]],
+}
+export const SIDE_PLOT_BOUNDS: Record<SidePlotId, { x0: number; y0: number; x1: number; y1: number }> = {
+  rumahUni: { x0: -3.0, y0: 0.9, x1: 1.7, y1: 5.0 },
+  kosPutra: { x0: 8.2, y0: 0.7, x1: 13.9, y1: 5.0 },
+}
 const branchStatus = (m: BranchStatusMap | undefined, id: BranchId): BranchStatus => m?.[id] ?? 'broken'
 const branchDefOf = (id: BranchId) => TYCOON.branches.find((b) => b.id === id)!
 const isFrontPlot = (p: BranchPlot): boolean => p.y0 >= 14.6
@@ -747,7 +763,100 @@ function drawDisorder(g: Phaser.GameObjects.Graphics, night: boolean, bounds?: B
 }
 
 
-export function drawCity(g: Phaser.GameObjects.Graphics, phase: 'day' | 'dawn' | 'night', bounds?: Bounds, branches?: BranchStatusMap): CityLabel[] {
+/** One outdoor table set: table, 4 chairs with backs, plates, drinks. */
+function outdoorTable(g: Phaser.GameObjects.Graphics, gx: number, gy: number, night: boolean, umbrella: number): void {
+  const t = night ? 0.82 : 1
+  // umbrella offset north-west so seated heads stay visible
+  const ux = px(gx - 0.34, gy - 0.34); const uy = py(gx - 0.34, gy - 0.34)
+  g.fillStyle(0x1c2430, 0.22); g.fillEllipse(px(gx, gy) + 4, py(gx, gy) + 4, 74, 24)
+  g.lineStyle(3.4, shade(0x6a5238, t)); g.lineBetween(ux, uy, ux, uy - 78)
+  for (let i = 0; i < 6; i++) {
+    const a0 = (i / 6) * Math.PI * 2; const a1 = ((i + 1) / 6) * Math.PI * 2
+    poly(g, [[ux, uy - 96],
+      [ux + Math.cos(a0) * 46, uy - 74 + Math.sin(a0) * 15],
+      [ux + Math.cos(a1) * 46, uy - 74 + Math.sin(a1) * 15]],
+      shade(i % 2 ? 0xf6ebd3 : umbrella, t))
+  }
+  g.fillStyle(shade(umbrella, t)); g.fillCircle(ux, uy - 97, 4)
+  // chairs (seat + backrest) on both iso sides
+  for (const [cx, cy, back] of [[gx - 0.72, gy, -1], [gx + 0.72, gy, 1], [gx, gy - 0.72, -1], [gx, gy + 0.72, 1]] as const) {
+    box(g, cx - 0.2, cy - 0.2, cx + 0.2, cy + 0.2, 6, 24, shade(0x7a5230, t))
+    const bx = px(cx, cy); const by = py(cx, cy, 24)
+    g.fillStyle(shade(0x8a6540, t))
+    g.fillRect(bx + (back < 0 ? -13 : 7), by - 22, 6, 24)
+    g.fillRect(bx + (back < 0 ? -13 : 7), by - 22, 6, 5)
+  }
+  box(g, gx - 0.14, gy - 0.14, gx + 0.14, gy + 0.14, 6, 36, shade(0x6a4a2e, t))
+  slab(g, gx - 0.52, gy - 0.52, gx + 0.52, gy + 0.52, 38, shade(0xb98a56, t))
+  slab(g, gx - 0.52, gy - 0.52, gx + 0.52, gy + 0.52, 39.2, shade(0xcfa06a, t))
+  for (const [ox, oy, col] of [[-0.26, -0.1, 0x8a3b1e], [0.24, 0.18, 0xe5a823], [0.05, -0.3, 0xa8261d]] as const) {
+    g.fillStyle(0xffffff); g.fillEllipse(px(gx + ox, gy + oy), py(gx + ox, gy + oy, 41), 21, 10)
+    g.fillStyle(shade(col, t)); g.fillEllipse(px(gx + ox, gy + oy), py(gx + ox, gy + oy, 43), 15, 7)
+  }
+  g.fillStyle(shade(0xf2c14e, t)); g.fillRect(px(gx + 0.34, gy - 0.22) - 3, py(gx + 0.34, gy - 0.22, 52), 6, 12)
+  g.fillStyle(shade(0xb5762e, t)); g.fillRect(px(gx - 0.36, gy + 0.3) - 3, py(gx - 0.36, gy + 0.3, 52), 6, 12)
+}
+
+/** Bought side plot -> open-air terrace joined to the resto. */
+function drawTerrace(g: Phaser.GameObjects.Graphics, id: SidePlotId, night: boolean): void {
+  const b = SIDE_PLOT_BOUNDS[id]
+  const t = night ? 0.82 : 1
+  box(g, b.x0, b.y0, b.x1, b.y1, 0, 7, shade(0xd8c8a8, t))
+  for (let gx = Math.ceil(b.x0); gx < b.x1; gx++) for (let gy = Math.ceil(b.y0); gy < b.y1; gy++) {
+    if ((gx + gy) % 2 === 0) slab(g, gx, gy, gx + 1, gy + 1, 7.4, shade(0xe8d9bc, t))
+  }
+  // planter fence along the street edge + potted plants
+  for (let gx = b.x0 + 0.3; gx < b.x1 - 0.2; gx += 0.85) {
+    box(g, gx, b.y1 - 0.32, gx + 0.62, b.y1 - 0.05, 7, 22, shade(0xa8542e, t))
+    const x = px(gx + 0.31, b.y1 - 0.18); const y = py(gx + 0.31, b.y1 - 0.18, 22)
+    g.fillStyle(shade(0x3f7a35, t)); g.fillCircle(x - 8, y - 6, 9); g.fillCircle(x + 8, y - 8, 10); g.fillCircle(x, y - 15, 11)
+    g.fillStyle(shade(0xe0483a, t)); g.fillCircle(x - 4, y - 13, 3); g.fillCircle(x + 6, y - 7, 3)
+  }
+  // string-light poles + sagging bulbs over the tables
+  const poles: [number, number][] = [[b.x0 + 0.25, b.y0 + 0.3], [b.x1 - 0.25, b.y0 + 0.3], [b.x0 + 0.25, b.y1 - 0.45], [b.x1 - 0.25, b.y1 - 0.45]]
+  for (const [gx, gy] of poles) {
+    const x = px(gx, gy); const y = py(gx, gy, 7)
+    g.lineStyle(3.4, shade(0x4a3a2a, t)); g.lineBetween(x, y, x, y - 92)
+  }
+  for (const [a, c] of [[0, 1], [2, 3], [0, 2], [1, 3]] as const) {
+    const [ax, ay] = poles[a]!; const [cx, cy] = poles[c]!
+    const x0 = px(ax, ay); const y0 = py(ax, ay, 99); const x1 = px(cx, cy); const y1 = py(cx, cy, 99)
+    g.lineStyle(1.6, 0x2a1608, 0.65); g.beginPath()
+    for (let i = 0; i <= 10; i++) {
+      const u = i / 10
+      const x = x0 + (x1 - x0) * u; const y = y0 + (y1 - y0) * u + Math.sin(u * Math.PI) * 15
+      if (i === 0) g.moveTo(x, y); else g.lineTo(x, y)
+    }
+    g.strokePath()
+    for (let i = 1; i < 8; i++) {
+      const u = i / 8
+      const x = x0 + (x1 - x0) * u; const y = y0 + (y1 - y0) * u + Math.sin(u * Math.PI) * 15
+      if (night) { g.fillStyle(0xffc46b, 0.14); g.fillCircle(x, y + 6, 11) }
+      g.fillStyle(night ? 0xffe9a8 : 0xf0a81c); g.fillCircle(x, y + 6, night ? 4.4 : 3.6)
+    }
+  }
+  const umbrellas = [0xa8261d, 0x0e7c6b, 0xe5a823]
+  SIDE_TABLES[id].forEach(([gx, gy], i) => outdoorTable(g, gx, gy, night, umbrellas[i % 3]!))
+}
+
+/** Renovation scaffolding over a bought side building. */
+function drawScaffold(g: Phaser.GameObjects.Graphics, b: BSpec, night: boolean): void {
+  const t = night ? 0.82 : 1
+  for (let gx = b.x0; gx <= b.x1 + 0.01; gx += 0.85) {
+    const x = px(gx, b.y1 + 0.28); const y = py(gx, b.y1 + 0.28)
+    g.lineStyle(3, shade(0x8a6a42, t)); g.lineBetween(x, y, x, y - b.h - 26)
+  }
+  for (const z of [34, 68, b.h + 20]) {
+    g.lineStyle(3, shade(0xa8845a, t))
+    g.lineBetween(px(b.x0, b.y1 + 0.28), py(b.x0, b.y1 + 0.28, z), px(b.x1, b.y1 + 0.28), py(b.x1, b.y1 + 0.28, z))
+  }
+  poly(g, [[px(b.x0, b.y1 + 0.3), py(b.x0, b.y1 + 0.3, b.h + 22)], [px(b.x1, b.y1 + 0.3), py(b.x1, b.y1 + 0.3, b.h + 22)],
+    [px(b.x1, b.y1 + 0.3), py(b.x1, b.y1 + 0.3, 40)], [px(b.x0, b.y1 + 0.3), py(b.x0, b.y1 + 0.3, 40)]], 0x2e7a5a, 0.34)
+  box(g, b.x0 + 0.2, b.y1 + 0.45, b.x0 + 1.1, b.y1 + 0.95, 0, 24, shade(0xc9a86a, t))
+  box(g, b.x1 - 1.0, b.y1 + 0.45, b.x1 - 0.25, b.y1 + 0.9, 0, 18, shade(0xb08954, t))
+}
+
+export function drawCity(g: Phaser.GameObjects.Graphics, phase: 'day' | 'dawn' | 'night', bounds?: Bounds, branches?: BranchStatusMap, sidePlots?: SidePlotStatusMap): CityLabel[] {
   const night = phase === 'night'
   const rand = rng(20261216)
   const GX0 = GRID.x0; const GX1 = GRID.x1; const GY0 = GRID.y0; const GY1 = GRID.y1
@@ -958,7 +1067,20 @@ export function drawCity(g: Phaser.GameObjects.Graphics, phase: 'day' | 'dawn' |
   // buildings back-to-front
   const sorted = [...BUILDINGS].sort((a, b) => (a.x0 + a.y0) - (b.x0 + b.y0))
   for (const b of sorted) {
-    if (buildingInBounds(bounds, b)) drawBuilding(g, b, night)
+    const sideId = sidePlotOf(b)
+    const sideSt = sideId ? sideStatus(sidePlots, sideId) : null
+    if (sideSt === 'open') {
+      // bought: building replaced by the resto's outdoor terrace
+      if (inBounds(bounds, px((b.x0 + b.x1) / 2, 2.9), py((b.x0 + b.x1) / 2, 2.9), 460)) drawTerrace(g, sideId!, night)
+      const def = TYCOON.sidePlots[sideId!]
+      labels.push({ x: px((b.x0 + b.x1) / 2, b.y1), y: py((b.x0 + b.x1) / 2, b.y1, 128),
+        text: `TERAS ${sideId === 'rumahUni' ? 'BARAT' : 'TIMUR'} · +${def.capacity} MEJA LUAR`, bg: '#A8261D', size: '11px', depth: LABEL_FRONT })
+      continue
+    }
+    if (buildingInBounds(bounds, b)) {
+      drawBuilding(g, b, night)
+      if (sideSt === 'building') drawScaffold(g, b, night)
+    }
     if (b.label) {
       labels.push({
         x: px((b.x0 + b.x1) / 2, b.y1) + (b.labelDx ?? 0),
@@ -966,6 +1088,16 @@ export function drawCity(g: Phaser.GameObjects.Graphics, phase: 'day' | 'dawn' |
         text: b.label, bg: b.labelBg ?? '#231A16', size: '12px',
         depth: LABEL_FRONT,
       })
+      if (sideId && sideSt) {
+        const def = TYCOON.sidePlots[sideId]
+        labels.push({
+          x: px((b.x0 + b.x1) / 2, b.y1),
+          y: py((b.x0 + b.x1) / 2, b.y1, b.h + 40) + (b.labelDy ?? 0),
+          text: sideSt === 'building' ? 'RENOVASI · JADI TERAS RESTO' : `DIJUAL Rp${Math.round(def.cost / 1e6)}jt · Lv ${def.minLevel} · klik`,
+          bg: sideSt === 'building' ? '#231A16' : '#F0A81C', fg: sideSt === 'building' ? '#F0A81C' : '#231A16',
+          size: '10px', depth: LABEL_FRONT,
+        })
+      }
     }
   }
   // broken branch buildings (buyable -> renovate -> cabang resto)
@@ -988,7 +1120,7 @@ export function drawCity(g: Phaser.GameObjects.Graphics, phase: 'day' | 'dawn' |
   }
   // yellow genset/kontainer box, shrunk and tucked against KOS PUTRA's
   // front-east corner (was 9.5..12.1 bridging the resto-to-kos gap)
-  box(g, 12.2, 4.55, 13.65, 5.1, 0, 28, 0xe5a823)
+  if (sideStatus(sidePlots, 'kosPutra') !== 'open') box(g, 12.2, 4.55, 13.65, 5.1, 0, 28, 0xe5a823)
   // Indonesian street props (baked with the city)
   const props: { x: number; y: number; draw: () => void }[] = []
   const prop = (gx: number, gy: number, draw: () => void) => props.push({ x: px(gx, gy), y: py(gx, gy), draw })
@@ -1210,6 +1342,7 @@ export function drawCity(g: Phaser.GameObjects.Graphics, phase: 'day' | 'dawn' |
 export function drawForegroundOccluders(
   g: Phaser.GameObjects.Graphics, phase: 'day' | 'dawn' | 'night',
   which: 'mid' | 'front' | 'east' = 'front', bounds?: Bounds, branches?: BranchStatusMap,
+  sidePlots?: SidePlotStatusMap,
 ): void {
   const night = phase === 'night'
   const tint = night ? 0.84 : phase === 'dawn' ? 0.9 : 1
@@ -1218,7 +1351,13 @@ export function drawForegroundOccluders(
     if (which === 'east' ? !isEastNeighbour(b)
       : which === 'front' ? !isFrontBuilding(b) : !isMidBuilding(b)) return
     if (!buildingInBounds(bounds, b)) return
-    items.push({ depth: b.x0 + b.y0, draw: () => drawBuilding(g, b, night, tint) })
+    const sideId = sidePlotOf(b)
+    const sideSt = sideId ? sideStatus(sidePlots, sideId) : null
+    if (sideSt === 'open') return // terrace lives in the city layer
+    items.push({ depth: b.x0 + b.y0, draw: () => {
+      drawBuilding(g, b, night, tint)
+      if (sideSt === 'building') drawScaffold(g, b, night)
+    } })
   })
   for (const p of BRANCH_PLOTS) {
     if (which === 'east') continue

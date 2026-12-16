@@ -101,6 +101,13 @@ export const TYCOON = {
     { id: 'tepi-sungai', name: 'Bangunan rusak Tepi Sungai', area: 'Tepi Sungai', cost: 60_000_000, buildDays: 8, capacity: 16, incomePerDay: 620_000, upkeep: 1_000_000, minLevel: 11, value: 78_000_000 },
     { id: 'blok-d', name: 'Bangunan rusak Blok D', area: 'Blok D', cost: 90_000_000, buildDays: 10, capacity: 20, incomePerDay: 900_000, upkeep: 1_400_000, minLevel: 14, value: 115_000_000 },
   ],
+  // Bangunan persis di samping resto (barat RUMAH UNI, timur KOS
+  // PUTRA): dibeli -> renovasi -> teras meja luar menyatu dgn resto.
+  sidePlots: {
+    rumahUni: { name: 'Rumah Uni (sebelah barat)', short: 'RUMAH UNI', cost: 8_000_000, buildDays: 3, capacity: 8, incomePerDay: 90_000, upkeep: 250_000, minLevel: 3, value: 11_000_000 },
+    kosPutra: { name: 'Kos Putra (sebelah timur)', short: 'KOS PUTRA', cost: 14_000_000, buildDays: 4, capacity: 12, incomePerDay: 140_000, upkeep: 400_000, minLevel: 5, value: 19_000_000 },
+  },
+  stockAlert: { sajianLow: 10, bahanLow: 20, bahanEmpty: 5 },
   facilities: {
     etalase: { name: 'Etalase premium', cost: 2_500_000, upkeep: 60_000, rep: 4, happy: 3, minLevel: 1 },
     ac: { name: 'AC ruang makan', cost: 3_500_000, upkeep: 180_000, rep: 5, happy: 6, minLevel: 2 },
@@ -172,4 +179,5 @@ export type FacilityId = keyof typeof TYCOON.facilities
 export type StaffId = keyof typeof TYCOON.staff
 export type GoodId = keyof typeof TYCOON.shopGoods
 export type BranchId = (typeof TYCOON.branches)[number]['id']
+export type SidePlotId = keyof typeof TYCOON.sidePlots
 export type DishId = keyof typeof TYCOON.menu.dishes

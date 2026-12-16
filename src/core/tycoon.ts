@@ -1,10 +1,17 @@
-import { TYCOON, type AdId, type BranchId, type DishId, type ExpansionId, type FacilityId, type GoodId, type StaffId } from '../data/balance'
+import { TYCOON, type AdId, type BranchId, type DishId, type ExpansionId, type FacilityId, type GoodId, type SidePlotId, type StaffId } from '../data/balance'
 import { clamp, nextRandom } from './rng'
 
 export interface Candidate { id: number; name: string; persona: string; budget: number; traits: string[]; hidden: string; patienceDays: number; revealed: boolean }
 export interface Regular extends Candidate { happiness: number; daysWithUs: number }
 export interface Construction { id: ExpansionId; daysLeft: number }
 export interface BranchState { id: BranchId; status: 'broken' | 'building' | 'open'; daysLeft: number }
+export type SidePlotStatus = 'neighbour' | 'building' | 'open'
+export interface SidePlotState { status: SidePlotStatus; daysLeft: number }
+export const SIDE_PLOT_IDS = Object.keys(TYCOON.sidePlots) as SidePlotId[]
+export const defaultSidePlots = (): Record<SidePlotId, SidePlotState> => ({
+  rumahUni: { status: 'neighbour', daysLeft: 0 },
+  kosPutra: { status: 'neighbour', daysLeft: 0 },
+})
 export const branchDef = (id: BranchId) => TYCOON.branches.find((b) => b.id === id)!
 export const defaultBranches = (): BranchState[] => TYCOON.branches.map((b) => ({ id: b.id, status: 'broken' as const, daysLeft: 0 }))
 export interface DishState { unlocked: boolean; price: number; quality: number; bahan: number; sajian: number }
@@ -49,13 +56,14 @@ export function qualityFloor(s: TycoonState): number {
 export interface Closing { month: number; income: number; bills: { label: string; amount: number }[]; profit: number; reputation: number; wealth: number; seized: boolean }
 export interface ChatEvent { id: string; from: string; text: string; a: string; b: string; cashA: number; repA: number; cashB: number; repB: number }
 export interface TycoonState {
-  schemaVersion: 3; savedAt: string; rng: number; name: string
+  schemaVersion: 4; savedAt: string; rng: number; name: string
   month: number; day: number; minute: number; totalDays: number
   cash: number; bintang: number; reputation: number; xp: number; level: number; energy: number
   priceLevel: number; collectable: number; soldTotal: number
   candidates: Candidate[]; regulars: Regular[]; nextId: number
   ads: Partial<Record<AdId, number>>; built: ExpansionId[]; constructions: Construction[]; workers: number
   branches: BranchState[]
+  sidePlots: Record<SidePlotId, SidePlotState>
   menu: Record<DishId, DishState>
   facilities: FacilityId[]; staff: StaffId[]
   shop: Record<GoodId, number>; shopKeeper: boolean
@@ -84,13 +92,22 @@ const EVENTS: ChatEvent[] = [
 export function openBranches(s: TycoonState): BranchState[] {
   return (s.branches ?? []).filter((b) => b.status === 'open')
 }
+export function openSidePlots(s: TycoonState): SidePlotId[] {
+  return SIDE_PLOT_IDS.filter((id) => s.sidePlots?.[id]?.status === 'open')
+}
+function busyWorkers(s: TycoonState): number {
+  return s.constructions.length + s.branches.filter((b) => b.status === 'building').length
+    + SIDE_PLOT_IDS.filter((id) => s.sidePlots?.[id]?.status === 'building').length
+}
 export function capacity(s: TycoonState): number {
   return TYCOON.baseCapacity + s.built.reduce((a, id) => a + TYCOON.expansions[id].capacity, 0)
     + openBranches(s).reduce((a, b) => a + branchDef(b.id).capacity, 0)
+    + openSidePlots(s).reduce((a, id) => a + TYCOON.sidePlots[id].capacity, 0)
 }
 export function wealth(s: TycoonState): number {
   const assets = s.built.reduce((a, id) => a + TYCOON.expansions[id].value, 0)
     + openBranches(s).reduce((a, b) => a + branchDef(b.id).value, 0)
+    + openSidePlots(s).reduce((a, id) => a + TYCOON.sidePlots[id].value, 0)
     + s.facilities.reduce((a, id) => a + TYCOON.facilities[id].cost, 0)
   return Math.round(s.cash + s.collectable + assets + s.investments.deposito + s.investments.emas - s.loans.bank - s.loans.rentenir)
 }
@@ -102,6 +119,8 @@ export function monthlyBills(s: TycoonState): { label: string; amount: number }[
   for (const id of s.staff) bills.push({ label: `Gaji ${TYCOON.staff[id].name}`, amount: TYCOON.staff[id].salary })
   const branchUpkeep = openBranches(s).reduce((a, b) => a + branchDef(b.id).upkeep, 0)
   if (branchUpkeep) bills.push({ label: 'Operasional cabang', amount: branchUpkeep })
+  const sideUpkeep = openSidePlots(s).reduce((a, id) => a + TYCOON.sidePlots[id].upkeep, 0)
+  if (sideUpkeep) bills.push({ label: 'Operasional teras sebelah', amount: sideUpkeep })
   const upkeep = s.facilities.reduce((a, id) => a + TYCOON.facilities[id].upkeep, 0)
   if (upkeep) bills.push({ label: 'Perawatan fasilitas', amount: upkeep })
   const interest = Math.round(s.loans.bank * TYCOON.loans.bank.monthlyRate + s.loans.rentenir * TYCOON.loans.rentenir.monthlyRate)
@@ -131,11 +150,11 @@ function makeCandidate(s: TycoonState, quality: number): Candidate {
 }
 export function newTycoon(name: string, seed: number): TycoonState {
   const s: TycoonState = {
-    schemaVersion: 3, savedAt: '', rng: seed >>> 0, name: name.trim() || 'Buyung',
+    schemaVersion: 4, savedAt: '', rng: seed >>> 0, name: name.trim() || 'Buyung',
     month: 1, day: 1, minute: 600, totalDays: 0, cash: TYCOON.startCash, bintang: 10,
     reputation: TYCOON.startReputation, xp: 0, level: 1, energy: TYCOON.sideJobs.energyMax,
     priceLevel: 1, collectable: 0, soldTotal: 0, candidates: [], regulars: [], nextId: 1,
-    ads: {}, built: [], constructions: [], workers: 2, branches: defaultBranches(), menu: defaultMenu(), facilities: [], staff: [],
+    ads: {}, built: [], constructions: [], workers: 2, branches: defaultBranches(), sidePlots: defaultSidePlots(), menu: defaultMenu(), facilities: [], staff: [],
     shop: { kerupuk: 20, teh: 20, sambal: 5, kopi: 20 }, shopKeeper: false,
     loans: { bank: 0, rentenir: 0 }, investments: { deposito: 0, emas: 0 },
     happiness: 70, cleanliness: 80, security: 70, condition: 85,
@@ -150,11 +169,13 @@ export function newTycoon(name: string, seed: number): TycoonState {
 const clone = (s: TycoonState): TycoonState => {
   const c = JSON.parse(JSON.stringify(s)) as TycoonState
   if (!Array.isArray(c.branches) || c.branches.length === 0) c.branches = defaultBranches()
+  if (!c.sidePlots) c.sidePlots = defaultSidePlots()
+  for (const id of SIDE_PLOT_IDS) if (!c.sidePlots[id]) c.sidePlots[id] = { status: 'neighbour', daysLeft: 0 }
   if (!c.menu) c.menu = defaultMenu(c.priceLevel || 1)
   for (const id of DISH_IDS) if (!c.menu[id]) c.menu[id] = defaultMenu()[id]
   if (c.daily.cooked === undefined) { c.daily.cooked = 0; c.daily.demandPortions = 0; c.daily.soldPortions = 0 }
   if (c.stats.portionsSold === undefined) { c.stats.portionsSold = 0; c.stats.dishesUnlocked = DISH_IDS.filter((id) => c.menu[id].unlocked).length }
-  c.schemaVersion = 3
+  c.schemaVersion = 4
   return c
 }
 const ok = (state: TycoonState, events: string[] = []): TResult => ({ state, events })
@@ -167,7 +188,9 @@ function dailyIncome(s: TycoonState): number {
   const manager = s.staff.includes('manajer') ? 1.1 : 1
   const branchIncome = openBranches(s).reduce((a, b) => a + branchDef(b.id).incomePerDay, 0)
     * mm.priceIndex * (0.55 + s.reputation / 200 + mm.avgQuality / 400)
-  return regular * manager + branchIncome
+  const terraceIncome = openSidePlots(s).reduce((a, id) => a + TYCOON.sidePlots[id].incomePerDay, 0)
+    * mm.priceIndex * (0.55 + s.reputation / 200 + mm.avgQuality / 400)
+  return regular * manager + branchIncome + terraceIncome
 }
 /** Walk-in dish demand (porsi/hari) before stock limits. */
 export function dishDemandPerDay(s: TycoonState): number {
@@ -280,6 +303,17 @@ function newDay(s: TycoonState, events: string[]): void {
       s.reputation = clamp(s.reputation + 3, 0, 100); gainXp(s, 80, events)
     }
   }
+  // side-plot renovation -> outdoor terrace joins the resto
+  for (const id of SIDE_PLOT_IDS) {
+    const plot = s.sidePlots[id]
+    if (plot.status !== 'building') continue
+    plot.daysLeft -= 1
+    if (plot.daysLeft <= 0) {
+      plot.status = 'open'; plot.daysLeft = 0
+      events.push(`Teras ${TYCOON.sidePlots[id].short} buka! Meja luar +${TYCOON.sidePlots[id].capacity}, pelanggan bisa duduk di luar.`)
+      s.reputation = clamp(s.reputation + 2, 0, 100); gainXp(s, 60, events)
+    }
+  }
   // shop depletion + keeper restock
   for (const id of Object.keys(s.shop) as GoodId[]) {
     const sold = Math.min(s.shop[id], Math.floor(rand(s) * 3) + (s.regulars.length > 4 ? 1 : 0))
@@ -344,7 +378,7 @@ export function buildExpansion(input: TycoonState, id: ExpansionId): TResult {
   const s = clone(input); const ex = TYCOON.expansions[id]
   if (s.built.includes(id) || s.constructions.some((c) => c.id === id)) return err(input, 'Sudah dibangun.')
   if (s.level < ex.minLevel) return err(input, `Butuh level ${ex.minLevel}.`)
-  if (s.constructions.length + s.branches.filter((b) => b.status === 'building').length >= s.workers) return err(input, 'Tukang penuh, tunggu proyek selesai.')
+  if (busyWorkers(s) >= s.workers) return err(input, 'Tukang penuh, tunggu proyek selesai.')
   if (s.cash < ex.cost) return err(input, 'Kas kurang.')
   s.cash -= ex.cost; s.constructions.push({ id, daysLeft: ex.buildDays })
   return ok(s, [`Mulai ${ex.name} (${ex.buildDays} hari)`])
@@ -354,10 +388,21 @@ export function buyBranch(input: TycoonState, id: BranchId): TResult {
   const b = s.branches.find((x) => x.id === id)
   if (!b || b.status !== 'broken') return err(input, 'Bangunan itu sudah dibeli.')
   if (s.level < def.minLevel) return err(input, `Butuh level ${def.minLevel}.`)
-  if (s.constructions.length + s.branches.filter((x) => x.status === 'building').length >= s.workers) return err(input, 'Tukang penuh, tunggu proyek selesai.')
+  if (busyWorkers(s) >= s.workers) return err(input, 'Tukang penuh, tunggu proyek selesai.')
   if (s.cash < def.cost) return err(input, 'Kas kurang.')
   s.cash -= def.cost; b.status = 'building'; b.daysLeft = def.buildDays
   const events = [`Beli ${def.name}! Renovasi ${def.buildDays} hari.`]; gainXp(s, 30, events)
+  return ok(s, events)
+}
+export function buySidePlot(input: TycoonState, id: SidePlotId): TResult {
+  const s = clone(input); const def = TYCOON.sidePlots[id]
+  if (s.sidePlots[id].status !== 'neighbour') return err(input, 'Bangunan sebelah itu sudah dibeli.')
+  if (s.level < def.minLevel) return err(input, `Butuh level ${def.minLevel}.`)
+  if (busyWorkers(s) >= s.workers) return err(input, 'Tukang penuh, tunggu proyek selesai.')
+  if (s.cash < def.cost) return err(input, 'Kas kurang.')
+  s.cash -= def.cost; s.sidePlots[id] = { status: 'building', daysLeft: def.buildDays }
+  const events = [`Beli ${def.name}! Renovasi jadi teras meja luar ${def.buildDays} hari.`]
+  gainXp(s, 30, events)
   return ok(s, events)
 }
 export function buyFacility(input: TycoonState, id: FacilityId): TResult {
@@ -518,10 +563,36 @@ export function applyOffline(input: TycoonState, elapsedSeconds: number): TResul
   const earned = Math.max(0, Math.round(r.state.collectable - input.collectable))
   return ok(r.state, [`Selama kamu pergi, kas terkumpul ±Rp${earned.toLocaleString('id-ID')}`, ...r.events])
 }
+export interface StockAlert { dish: DishId; kind: 'sajian' | 'bahan'; level: 'low' | 'empty'; portions: number }
+/** Low-stock warnings for unlocked dishes (sajian = ready portions on
+ * the etalase, bahan = raw portions in storage). Pure; the store
+ * toasts only on crossing into an alert so it never spams. */
+export function stockAlerts(s: TycoonState): StockAlert[] {
+  const out: StockAlert[] = []
+  for (const id of DISH_IDS) {
+    const m = s.menu[id]
+    if (!m?.unlocked) continue
+    if (m.sajian < 1) out.push({ dish: id, kind: 'sajian', level: 'empty', portions: 0 })
+    else if (m.sajian < TYCOON.stockAlert.sajianLow) out.push({ dish: id, kind: 'sajian', level: 'low', portions: Math.floor(m.sajian) })
+    if (m.bahan < TYCOON.stockAlert.bahanEmpty) out.push({ dish: id, kind: 'bahan', level: 'empty', portions: Math.floor(m.bahan) })
+    else if (m.bahan < TYCOON.stockAlert.bahanLow) out.push({ dish: id, kind: 'bahan', level: 'low', portions: Math.floor(m.bahan) })
+  }
+  return out
+}
+export function stockAlertText(a: StockAlert): string {
+  const name = TYCOON.menu.dishes[a.dish].name
+  if (a.kind === 'sajian') return a.level === 'empty'
+    ? `Stok habis: sajian ${name} kosong di etalase! Masak lagi di Menu.`
+    : `Stok menipis: sajian ${name} tinggal ${a.portions} porsi. Masak batch baru!`
+  return a.level === 'empty'
+    ? `Bahan ${name} hampir habis (${a.portions} porsi). Beli bahan di Menu!`
+    : `Bahan ${name} menipis (${a.portions} porsi). Beli bahan di Menu.`
+}
 export function nextGoal(s: TycoonState): string {
   const mm = menuMetrics(s)
   if (mm.stockout) return 'Tips: etalase kosong! Beli bahan & masak di Menu Makanan'
-  if (mm.availablePortions < 10) return 'Tips: sajian menipis, masak batch baru di Menu Makanan'
+  const alert = stockAlerts(s)[0]
+  if (alert) return `Tips: ${stockAlertText(alert)}`
   const unlockable = DISH_IDS.find((id) => !s.menu[id].unlocked
     && s.level >= TYCOON.menu.dishes[id].unlockLevel && s.reputation >= TYCOON.menu.dishes[id].unlockRep
     && s.cash >= TYCOON.menu.dishes[id].unlockCost)

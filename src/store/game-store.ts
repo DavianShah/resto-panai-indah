@@ -1,6 +1,6 @@
 import { create } from 'zustand'
 import * as T from '../core/tycoon'
-import type { AdId, BranchId, DishId, ExpansionId, FacilityId, GoodId, StaffId } from '../data/balance'
+import type { AdId, BranchId, DishId, ExpansionId, FacilityId, GoodId, SidePlotId, StaffId } from '../data/balance'
 import { browserStorage, loadGame, loadSettings, parseSave, saveGame, saveSettings, serializeSave } from '../save/save'
 import type { Settings } from '../data/schema'
 import { playSfx } from '../ui/audio'
@@ -24,9 +24,10 @@ interface Store {
   apply: (r: T.TResult) => void
   newGame: (name: string) => void
   continueGame: () => void
+  autoContinue: () => void
   tickReal: (seconds: number) => void
   accept: (id: number) => void; reject: (id: number) => void; collect: () => void
-  buyAd: (id: AdId) => void; build: (id: ExpansionId) => void; buyBranch: (id: BranchId) => void; buyFacility: (id: FacilityId) => void
+  buyAd: (id: AdId) => void; build: (id: ExpansionId) => void; buyBranch: (id: BranchId) => void; buySidePlot: (id: SidePlotId) => void; buyFacility: (id: FacilityId) => void
   toggleStaff: (id: StaffId) => void; restock: (id: GoodId) => void; toggleKeeper: () => void
   unlockDish: (id: DishId) => void; setDishPrice: (id: DishId, price: number) => void
   buyBahan: (id: DishId, pack: 20 | 50 | 100) => void; startCook: (id: DishId) => void
@@ -46,14 +47,29 @@ interface Store {
 }
 let toastId = 0
 let saveCounter = 0
+let autoContinued = false
+// Stock-alert crossing tracker: toast only when a dish ENTERS a
+// low/empty state (not every tick while it stays low).
+let prevAlertKeys = new Set<string>()
+const alertKey = (a: T.StockAlert) => `${a.dish}:${a.kind}:${a.level}`
 export const useGameStore = create<Store>((set, get) => {
   const persist = (game: T.TycoonState) => {
     const st = browserStorage(); if (!st) { set({ saveWarning: true }); return }
     if (!saveGame(st, game)) set({ saveWarning: true })
   }
+  const checkStockAlerts = (g: T.TycoonState, force = false) => {
+    const alerts = T.stockAlerts(g)
+    const keys = new Set(alerts.map(alertKey))
+    const fresh = alerts.filter((a) => force || !prevAlertKeys.has(alertKey(a)))
+    prevAlertKeys = keys
+    // Empty first, max 2 toasts; the Menu badge carries the rest.
+    fresh.sort((a, b) => (a.level === 'empty' ? 0 : 1) - (b.level === 'empty' ? 0 : 1))
+    for (const a of fresh.slice(0, 2)) get().toast(T.stockAlertText(a))
+  }
   const apply = (r: T.TResult) => {
     if (r.error) { get().toast(r.error); playSfx('fail'); return }
     set({ game: r.state })
+    checkStockAlerts(r.state)
     for (const e of r.events.slice(0, 3)) get().toast(e)
     if (r.events.length) playSfx('coin')
     persist(r.state)
@@ -68,7 +84,7 @@ export const useGameStore = create<Store>((set, get) => {
     setPaused: (paused) => set({ paused }),
     toast: (text) => { const id = ++toastId; set((s) => ({ toasts: [...s.toasts.slice(-2), { id, text }] })); setTimeout(() => set((s) => ({ toasts: s.toasts.filter((t) => t.id !== id) })), 2600) },
     apply,
-    newGame: (name) => { const g = T.newTycoon(name, Math.floor(Math.random() * 1e9)); set({ game: g, screen: 'game', panel: 'candidates' }); persist(g); get().toast('Selamat datang di Resto Panai Indah! Terima pelanggan pertamamu.') },
+    newGame: (name) => { const g = T.newTycoon(name, Math.floor(Math.random() * 1e9)); prevAlertKeys = new Set(T.stockAlerts(g).map(alertKey)); set({ game: g, screen: 'game', panel: 'candidates' }); persist(g); get().toast('Selamat datang di Resto Panai Indah! Terima pelanggan pertamamu.') },
     continueGame: () => {
       const st = browserStorage(); if (!st) return
       const r = loadGame(st)
@@ -80,12 +96,23 @@ export const useGameStore = create<Store>((set, get) => {
       const today = new Date().toISOString().slice(0, 10)
       if (!g.loginDays.includes(today)) g = { ...g, loginDays: [...g.loginDays, today] }
       set({ game: g, screen: 'game' }); persist(g)
+      checkStockAlerts(g, true)
+    },
+    // Returning player: a valid save goes straight into the game,
+    // no name/title gate. New players (no save) see the title.
+    autoContinue: () => {
+      if (autoContinued) return
+      autoContinued = true
+      const st = browserStorage(); if (!st) return
+      if (loadGame(st).state) get().continueGame()
+      else get().refreshHasSave()
     },
     tickReal: (seconds) => {
       const { game, paused, speed, screen } = get()
       if (!game || paused || screen !== 'game' || game.closingPending) return
       const r = T.tick(game, seconds * 24 * speed)
       set({ game: r.state })
+      checkStockAlerts(r.state)
       for (const e of r.events.slice(0, 2)) get().toast(e)
       if (++saveCounter % 10 === 0) persist(r.state)
     },
@@ -95,6 +122,7 @@ export const useGameStore = create<Store>((set, get) => {
     buyAd: (id) => act((g) => T.buyAd(g, id))(),
     build: (id) => act((g) => T.buildExpansion(g, id))(),
     buyBranch: (id) => act((g) => T.buyBranch(g, id))(),
+    buySidePlot: (id) => act((g) => T.buySidePlot(g, id))(),
     buyFacility: (id) => act((g) => T.buyFacility(g, id))(),
     toggleStaff: (id) => act((g) => T.toggleStaff(g, id))(),
     restock: (id) => act((g) => T.restock(g, id, 20))(),
@@ -134,7 +162,7 @@ export const useGameStore = create<Store>((set, get) => {
       set({ game: next }); persist(next); get().toast(`Bonus login hari ke-${next.loginClaimed}: +Rp${reward.toLocaleString('id-ID')}`)
     },
     exportSave: () => { const g = get().game; return g ? serializeSave(g) : null },
-    importSave: (text) => { const r = parseSave(text); if (!r.state) { get().toast(r.error ?? 'Import gagal.'); return } set({ game: r.state, screen: 'game' }); persist(r.state); get().toast('Save berhasil diimpor.') },
+    importSave: (text) => { const r = parseSave(text); if (!r.state) { get().toast(r.error ?? 'Import gagal.'); return } set({ game: r.state, screen: 'game' }); persist(r.state); checkStockAlerts(r.state, true); get().toast('Save berhasil diimpor.') },
     setSettings: (settings) => { set({ settings }); const st = browserStorage(); if (st) saveSettings(st, settings) },
     refreshHasSave: () => { const st = browserStorage(); set({ hasSave: !!st && !!(st.getItem('resto.save.v3') ?? st.getItem('resto.save.v2') ?? st.getItem('warung.save')) }) },
   }

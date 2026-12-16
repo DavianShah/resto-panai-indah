@@ -1,5 +1,5 @@
 import { settingsSchema, tycoonSchema, type Settings } from '../data/schema'
-import { defaultBranches, defaultMenu, DISH_IDS, newTycoon, type TycoonState } from '../core/tycoon'
+import { defaultBranches, defaultMenu, defaultSidePlots, DISH_IDS, newTycoon, SIDE_PLOT_IDS, type TycoonState } from '../core/tycoon'
 export const SAVE_KEY = 'resto.save.v3'
 export const BACKUP_KEY = 'resto.save.v3.backup'
 export const SETTINGS_KEY = 'warung.settings'
@@ -24,18 +24,26 @@ export function parseSave(text: string): { state?: TycoonState; error?: string }
     // Migrasi v2 -> v3 (menu & dapur): tambah menu default, harga dish
     // diskalakan priceLevel lama; daily/stats menu mulai dari 0.
     const priceLevel = typeof obj['priceLevel'] === 'number' ? obj['priceLevel'] : 1
-    obj['schemaVersion'] = 3
+    obj['schemaVersion'] = 4
     obj['menu'] = defaultMenu(priceLevel)
     const daily = (obj['daily'] ?? {}) as Record<string, unknown>
     obj['daily'] = { cooked: 0, demandPortions: 0, soldPortions: 0, ...daily }
     const stats = (obj['stats'] ?? {}) as Record<string, unknown>
     obj['stats'] = { portionsSold: 0, dishesUnlocked: 2, ...stats }
   }
-  if (typeof version !== 'number' || version > 3) return { error: 'Save dari versi lebih baru.' }
+  if (version === 3) {
+    // Migrasi v3 -> v4 (bangunan sebelah bisa dibeli): tetangga mulai
+    // sebagai 'neighbour', belum dibeli.
+    obj['schemaVersion'] = 4
+    if (!obj['sidePlots']) obj['sidePlots'] = defaultSidePlots()
+  }
+  if (typeof version !== 'number' || version > 4) return { error: 'Save dari versi lebih baru.' }
   const parsed = tycoonSchema.safeParse(obj)
   if (!parsed.success) return { error: 'Save rusak atau di luar rentang.' }
   const state = parsed.data as unknown as TycoonState
   if (!Array.isArray(state.branches) || state.branches.length === 0) state.branches = defaultBranches()
+  if (!state.sidePlots) state.sidePlots = defaultSidePlots()
+  for (const id of SIDE_PLOT_IDS) if (!state.sidePlots[id]) state.sidePlots[id] = { status: 'neighbour', daysLeft: 0 }
   for (const id of DISH_IDS) if (!state.menu[id]) state.menu[id] = defaultMenu()[id]
   return { state }
 }

@@ -10,10 +10,11 @@ import { ISO, box, poly, px, py, shade, slab, wallX, wallY } from './iso'
 import { bike, car, person, SHIRTS } from './actors'
 import { createTraffic, stepTraffic, vehiclePos, PARKED_BIKES } from './traffic'
 import type { TrafficState } from './traffic'
-import { drawCity, drawForegroundOccluders, WORLD, type Bounds, type BranchStatusMap } from './city'
+import { drawCity, drawForegroundOccluders, SIDE_PLOT_BOUNDS, SIDE_TABLES, WORLD, type Bounds, type BranchStatusMap, type SidePlotStatusMap } from './city'
 import { drawSkylineTile, skylineLayout, type SkylineLayout } from './skyline'
 import { BRANCH_PLOTS } from './branch-art'
 import { drawGonjongRoof } from './building-art'
+import { darknessAt, warmthAt } from './daylight'
 
 const MENU_COLORS: Record<string, number> = Object.fromEntries(
   Object.entries(TYCOON.menu.dishes).map(([id, d]) => [id, d.color]),
@@ -26,6 +27,11 @@ const RESTO_BOUNDS = { x: 240, y: -84, w: 530, h: 430 }
 const RESTO_SS = 2
 
 interface ChunkJob { key: string; layer: 'city' | 'mid' | 'front' | 'east'; depth: number; cx: number; cy: number; dist: number }
+/** Smooth day/night: baked layers crossfade over this long instead
+ * of popping at the phase boundary (Tanaka: switching was rough). */
+const PHASE_FADE_MS = 3800
+const smooth = (x: number) => { const t = Phaser.Math.Clamp(x, 0, 1); return t * t * (3 - 2 * t) }
+const INDOOR_TABLES: [number, number][] = [[5.35, 2.15], [6.95, 2.55], [5.65, 3.55], [7.25, 3.75]]
 interface VehicleDraw { depth: number; gx: number; gy: number; kind: string; color: number; dir: 1 | -1; axis: 'x' | 'y'; parked: boolean }
 
 /**
@@ -66,6 +72,16 @@ export class WarungScene extends Phaser.Scene {
   private skyTexSeq = 0
   private miniGfx: Phaser.GameObjects.Graphics | null = null
   private chunks = new Map<string, Phaser.GameObjects.Image>()
+  private fadingImgs: { obj: Phaser.GameObjects.Image | Phaser.GameObjects.TileSprite; key: string; kind: 'sky' | 'tile' | 'chunk' | 'resto' | 'sign'; layout?: SkylineLayout }[] = []
+  private fadingTexts: Phaser.GameObjects.Text[] = []
+  private fadeStartAt = 0
+  private gradeGfx: Phaser.GameObjects.Graphics | null = null
+  private darkness = 0
+  private warmth = 0
+  private lightF = 1
+  private sideRef: unknown = null
+  private sideMap: SidePlotStatusMap = {}
+  private chunkSideSig = ''
   private chunkPhase = ''
   private chunkBranchSig = ''
   private chunkSigApplied = ''
@@ -78,6 +94,9 @@ export class WarungScene extends Phaser.Scene {
   private cityLabelsBuilt = false
   private restoImg: Phaser.GameObjects.Image | null = null
   private restoSig = ''
+  private restoTexSeq = 0
+  private signImg: Phaser.GameObjects.Image | null = null
+  private signTexSeq = 0
   private dragStart: { x: number; y: number; scrollX: number; scrollY: number; time: number } | null = null
   dragged = false
   private pinchDist = 0
@@ -148,6 +167,10 @@ export class WarungScene extends Phaser.Scene {
     // 3, dynamic people/traffic 3.1, front occluders 3.5, labels 5.
     this.bakeSky(this.phaseOf(useGameStore.getState().game))
     this.cloudGfx = this.add.graphics().setScrollFactor(0).setDepth(0.2)
+    // Gradual light grade over the world (below labels): dusk warmth
+    // and night blue ramp with darknessAt(), so the baked phase
+    // crossfade reads as one continuous sunset/sunrise.
+    this.gradeGfx = this.add.graphics().setScrollFactor(0).setDepth(4.6)
     this.farGfx = this.add.graphics().setDepth(2)
     this.gfx = this.add.graphics().setDepth(3.1)
     this.labels = this.add.container(0, 0).setDepth(5)
@@ -189,6 +212,9 @@ export class WarungScene extends Phaser.Scene {
       const gy = ((wp.y - ISO.oy) / (ISO.th / 2) - (wp.x - ISO.ox) / (ISO.tw / 2)) / 2
       const hit = BRANCH_PLOTS.some((b) => gx > b.x0 - 0.6 && gx < b.x1 + 0.6 && gy > b.y0 - 2.6 && gy < b.y1 + 1.1)
       if (hit) useGameStore.getState().setPanel('map')
+      const sideHit = (Object.values(SIDE_PLOT_BOUNDS)).some((b) =>
+        gx > b.x0 - 0.3 && gx < b.x1 + 0.3 && gy > b.y0 - 2.8 && gy < b.y1 + 0.8)
+      if (sideHit) useGameStore.getState().setPanel('assets')
     })
     this.input.on('wheel', (p: Phaser.Input.Pointer, _o: unknown, _dx: number, dy: number) => {
       this.zoomBy(dy < 0 ? 1.13 : 0.885, p.x, p.y)
@@ -346,7 +372,7 @@ export class WarungScene extends Phaser.Scene {
    * Bake sky gradient + sun/moon/stars and the skyline tile. Runs on
    * phase change and (debounced) resize only — never per frame.
    */
-  private bakeSky(phase: Phase): void {
+  private bakeSky(phase: Phase, fade = false): void {
     const skyPhase = this.skyPhaseOf(phase)
     this.skyPhase = skyPhase
     this.skyDirtyAt = 0
@@ -384,7 +410,11 @@ export class WarungScene extends Phaser.Scene {
     rt.render()
     rt.saveTexture(skyKey)
     rt.destroy(); g.destroy()
-    if (this.skyImg) {
+    if (fade && this.skyImg) {
+      // keep the old sky fading out under the new one
+      this.fadingImgs.push({ obj: this.skyImg, key: this.skyImg.texture.key, kind: 'sky' })
+      this.skyImg = this.add.image(0, 0, skyKey).setScrollFactor(0).setDepth(0.01).setAlpha(0)
+    } else if (this.skyImg) {
       const old = this.skyImg.texture.key
       this.skyImg.setTexture(skyKey)
       if (old !== skyKey) this.textures.remove(old)
@@ -404,7 +434,10 @@ export class WarungScene extends Phaser.Scene {
     trt.render()
     trt.saveTexture(tileKey)
     trt.destroy(); tg.destroy()
-    if (this.skyTile) {
+    if (fade && this.skyTile) {
+      this.fadingImgs.push({ obj: this.skyTile, key: this.skyTile.texture.key, kind: 'tile', layout: this.skyLayout ?? undefined })
+      this.skyTile = this.add.tileSprite(0, 0, 10, 10, tileKey).setOrigin(0, 0).setScrollFactor(0).setDepth(0.11).setAlpha(0)
+    } else if (this.skyTile) {
       const old = this.skyTile.texture.key
       this.skyTile.setTexture(tileKey)
       if (old !== tileKey) this.textures.remove(old)
@@ -425,9 +458,22 @@ export class WarungScene extends Phaser.Scene {
       this.skyImg.setPosition(this.vw / 2, this.vh / 2)
       this.skyImg.setDisplaySize(this.vw / z, this.vh / z)
     }
-    const tile = this.skyTile
-    const layout = this.skyLayout
-    if (tile && layout) {
+    for (const f of this.fadingImgs) {
+      if (f.kind === 'sky') {
+        f.obj.setPosition(this.vw / 2, this.vh / 2)
+        ;(f.obj as Phaser.GameObjects.Image).setDisplaySize(this.vw / z, this.vh / z)
+      }
+    }
+    if (this.skyTile && this.skyLayout) this.applyTileLayout(this.skyTile, this.skyLayout)
+    for (const f of this.fadingImgs) {
+      if (f.kind === 'tile' && f.layout) this.applyTileLayout(f.obj as Phaser.GameObjects.TileSprite, f.layout)
+    }
+  }
+
+  private applyTileLayout(tile: Phaser.GameObjects.TileSprite, layout: SkylineLayout): void {
+    const cam = this.cameras.main
+    const z = cam.zoom
+    {
       const zoomCss = z / this.dpr
       // Parallax: skyline drifts slowly against the camera; rises a
       // little when zoomed out / panned north so it stays behind city.
@@ -452,7 +498,8 @@ export class WarungScene extends Phaser.Scene {
     const g = this.cloudGfx
     if (!g) return
     g.clear()
-    if (this.skyPhase === 'night' || !this.skyLayout) return
+    if (this.darkness > 0.92 || !this.skyLayout) return
+    const cloudA = 1 - this.darkness
     const cam = this.cameras.main
     const z = cam.zoom
     const s = this.skyLayout.scale
@@ -460,7 +507,7 @@ export class WarungScene extends Phaser.Scene {
     const X = (cssX: number) => this.vw / 2 + (cssX * this.dpr - this.vw / 2) / z
     const Y = (cssY: number) => this.vh / 2 + (cssY * this.dpr - this.vh / 2) / z
     const S = (cssSize: number) => (cssSize * this.dpr) / z
-    g.lineStyle(S(2.5 * s), 0x2a4a5a, 0.8)
+    g.lineStyle(S(2.5 * s), 0x2a4a5a, 0.8 * cloudA)
     for (let i = 0; i < 5; i++) {
       const span = this.cssW + 280 * s
       const bx = (((t * 22 * s + i * 210 * s) % span) + span) % span - 140 * s
@@ -469,7 +516,7 @@ export class WarungScene extends Phaser.Scene {
       g.lineBetween(X(bx - 9 * s), Y(by - flap), X(bx), Y(by))
       g.lineBetween(X(bx), Y(by), X(bx + 9 * s), Y(by - flap))
     }
-    g.fillStyle(0xffffff, 0.92)
+    g.fillStyle(0xffffff, 0.92 * cloudA)
     for (const [fx, fy] of [[180 / 960, 60 / 600], [640 / 960, 44 / 600], [420 / 960, 84 / 600]] as const) {
       const cx = fx * this.cssW + Math.sin(t * 0.05 + fx * 960) * 8 * s
       const cy = fy * this.cssH
@@ -489,9 +536,20 @@ export class WarungScene extends Phaser.Scene {
     const phase = this.phaseOf(game)
     const night = phase === 'malam' || phase === 'tutup'
     const skyPhase = this.skyPhaseOf(phase)
-    if (skyPhase !== this.skyPhase || (this.skyDirtyAt && performance.now() >= this.skyDirtyAt)) {
+    const minute = game?.minute ?? 600
+    this.darkness = darknessAt(minute)
+    this.warmth = warmthAt(minute)
+    this.lightF = 1 - 0.22 * this.darkness
+    if (skyPhase !== this.skyPhase) {
+      // Phase boundary: crossfade every baked layer (sky, skyline,
+      // city chunks, resto, sign) instead of popping.
+      this.fadeStartAt = performance.now()
+      this.bakeSky(phase, true)
+    } else if (this.skyDirtyAt && performance.now() >= this.skyDirtyAt) {
       this.bakeSky(phase)
     }
+    this.updateFade()
+    this.drawGrade()
     const cam = this.cameras.main
     const view = cam.worldView
     this.viewX = view.x; this.viewY = view.y; this.viewW = view.width; this.viewH = view.height
@@ -508,16 +566,17 @@ export class WarungScene extends Phaser.Scene {
     if (this.labels) this.labels.setVisible(restoVisible)
     if (restoVisible) {
       this.ensureResto(game, phase, night)
-      this.drawRestoDynamic(g, t, game, phase, night)
+      this.drawRestoDynamic(g, t, game, phase)
     }
     this.drawStreetLife(g, t, game, night)
-    if (night) {
+    if (this.darkness > 0.03) {
+      const la = this.darkness
       for (const [lx, ly] of [[px(2.6, 5.4), py(2.6, 5.4, 66)], [px(7.6, 5.4), py(7.6, 5.4, 66)]] as const) {
         if (!this.inView(lx, ly, 60)) continue
-        g.fillStyle(0xffb85a, 0.05); g.fillCircle(lx, ly, 34)
-        g.fillStyle(0xffc46b, 0.08); g.fillCircle(lx, ly, 24)
-        g.fillStyle(0xffd98a, 0.12); g.fillCircle(lx, ly, 15)
-        g.fillStyle(0xffe9b0); g.fillCircle(lx, ly, 6)
+        g.fillStyle(0xffb85a, 0.05 * la); g.fillCircle(lx, ly, 34)
+        g.fillStyle(0xffc46b, 0.08 * la); g.fillCircle(lx, ly, 24)
+        g.fillStyle(0xffd98a, 0.12 * la); g.fillCircle(lx, ly, 15)
+        g.fillStyle(0xffe9b0, la); g.fillCircle(lx, ly, 6)
       }
     }
     if (minigame && this.miniGfx) this.drawMinigame(this.miniGfx)
@@ -525,6 +584,58 @@ export class WarungScene extends Phaser.Scene {
       this.miniGfx?.clear()
       if (this.marker) { this.marker.destroy(); this.marker = null; this.activeMinigame = null }
     }
+  }
+
+  /** Crossfade progress 0..1 (1 = no fade running). */
+  private fadeProgress(): number {
+    if (!this.fadeStartAt) return 1
+    return smooth((performance.now() - this.fadeStartAt) / PHASE_FADE_MS)
+  }
+
+  private updateFade(): void {
+    if (!this.fadeStartAt) return
+    const p = this.fadeProgress()
+    for (const img of this.chunks.values()) img.setAlpha(p)
+    if (this.restoImg) this.restoImg.setAlpha(p)
+    if (this.signImg) this.signImg.setAlpha(p)
+    if (this.skyImg) this.skyImg.setAlpha(p)
+    if (this.skyTile) this.skyTile.setAlpha(p)
+    for (const f of this.fadingImgs) {
+      if (f.kind === 'chunk') {
+        // old chunk stays opaque until the new-phase chunk for the
+        // same cell has baked, else the city goes see-through
+        const cell = f.key.replace(/^(city|mid|front|east)-[^-]+-/, '$1-')
+        const replaced = [...this.chunks.keys()].some((k) => k.replace(/^(city|mid|front|east)-[^-]+-/, '$1-') === cell)
+        f.obj.setAlpha(replaced ? 1 - p : 1)
+      } else f.obj.setAlpha(1 - p)
+    }
+    for (const t of this.fadingTexts) t.setAlpha(1 - p)
+    if (p >= 1) {
+      for (const f of this.fadingImgs) { f.obj.destroy(); this.textures.remove(f.key) }
+      this.fadingImgs = []
+      for (const t of this.fadingTexts) t.destroy()
+      this.fadingTexts = []
+      for (const img of this.chunks.values()) img.setAlpha(1)
+      this.restoImg?.setAlpha(1); this.skyImg?.setAlpha(1); this.skyTile?.setAlpha(1); this.signImg?.setAlpha(1)
+      for (const t of this.cityLabelTexts) t.setAlpha(1)
+      this.fadeStartAt = 0
+    }
+  }
+
+  /** Screen-space gradual light: dusk warmth + night blue ramp. */
+  private drawGrade(): void {
+    const g = this.gradeGfx
+    if (!g) return
+    g.clear()
+    const warmA = this.warmth * 0.12
+    const darkA = this.darkness * 0.15
+    if (warmA < 0.004 && darkA < 0.004) return
+    const cam = this.cameras.main
+    const z = cam.zoom
+    const x = this.vw / 2 - (this.vw / z) / 2
+    const y = this.vh / 2 - (this.vh / z) / 2
+    if (warmA >= 0.004) { g.fillStyle(0xf6a85a, warmA); g.fillRect(x, y, this.vw / z, this.vh / z) }
+    if (darkA >= 0.004) { g.fillStyle(0x141c3a, darkA); g.fillRect(x, y, this.vw / z, this.vh / z) }
   }
 
   /**
@@ -549,12 +660,29 @@ export class WarungScene extends Phaser.Scene {
       this.branchMap = map
       this.chunkBranchSig = BRANCH_PLOTS.map((p) => map[p.id] ?? 'broken').join(',')
     }
-    if (this.chunkPhase !== phase || this.chunkBranchSig !== this.chunkSigApplied) {
+    const sidePlots = game?.sidePlots ?? null
+    if (sidePlots !== this.sideRef) {
+      this.sideRef = sidePlots
+      this.sideMap = {
+        rumahUni: sidePlots?.rumahUni.status ?? 'neighbour',
+        kosPutra: sidePlots?.kosPutra.status ?? 'neighbour',
+      }
+      this.chunkSideSig = `${this.sideMap.rumahUni},${this.sideMap.kosPutra}`
+    }
+    const sigNow = `${this.chunkBranchSig}|${this.chunkSideSig}`
+    if (this.chunkPhase !== phase || sigNow !== this.chunkSigApplied) {
+      const phaseChanged = this.chunkPhase !== '' && this.chunkPhase !== phase
       this.chunkPhase = phase
-      this.chunkSigApplied = this.chunkBranchSig
-      for (const [key, img] of this.chunks) { img.destroy(); this.textures.remove(key) }
+      this.chunkSigApplied = sigNow
+      if (phaseChanged) {
+        // crossfade: old chunks/labels fade out under the new phase
+        for (const [key, img] of this.chunks) this.fadingImgs.push({ obj: img, key, kind: 'chunk' })
+        this.fadingTexts.push(...this.cityLabelTexts)
+      } else {
+        for (const [key, img] of this.chunks) { img.destroy(); this.textures.remove(key) }
+        for (const t of this.cityLabelTexts) t.destroy()
+      }
       this.chunks.clear()
-      for (const t of this.cityLabelTexts) t.destroy()
       this.cityLabelTexts = []
       this.cityLabelsBuilt = false
       this.chunkRangeKey = ''
@@ -571,7 +699,7 @@ export class WarungScene extends Phaser.Scene {
     const cy0 = Math.max(0, Math.floor((view.y - CHUNK_MARGIN - WORLD.y) / CHUNK))
     const cx1 = Math.min(Math.ceil(WORLD.w / CHUNK) - 1, Math.floor((view.x + view.width + CHUNK_MARGIN - WORLD.x) / CHUNK))
     const cy1 = Math.min(Math.ceil(WORLD.h / CHUNK) - 1, Math.floor((view.y + view.height + CHUNK_MARGIN - WORLD.y) / CHUNK))
-    const rangeKey = `${phase}|${this.chunkBranchSig}|${occluders ? 1 : 0}|${cx0},${cy0},${cx1},${cy1}`
+    const rangeKey = `${phase}|${this.chunkSigApplied}|${occluders ? 1 : 0}|${cx0},${cy0},${cx1},${cy1}`
     if (rangeKey !== this.chunkRangeKey) {
       this.chunkRangeKey = rangeKey
       const layers = occluders ? [
@@ -636,18 +764,18 @@ export class WarungScene extends Phaser.Scene {
     const started = performance.now()
     const g = this.make.graphics({}, false)
     if (job.layer === 'city') {
-      const labels = drawCity(g, phase, bounds, this.branchMap)
+      const labels = drawCity(g, phase, bounds, this.branchMap, this.sideMap)
       if (!this.cityLabelsBuilt) {
         this.cityLabelsBuilt = true
         for (const l of labels) {
           this.cityLabelTexts.push(this.add.text(l.x, l.y, l.text, {
             fontFamily: '"Plus Jakarta Sans", system-ui, sans-serif', fontSize: l.size ?? '12px', fontStyle: 'bold',
             color: l.fg ?? '#F6EBD3', backgroundColor: l.bg, padding: { x: 7, y: 2 }, resolution: 2,
-          }).setOrigin(0.5).setDepth(l.depth ?? 4))
+          }).setOrigin(0.5).setDepth(l.depth ?? 4).setAlpha(this.fadeStartAt ? this.fadeProgress() : 1))
         }
       }
     } else {
-      drawForegroundOccluders(g, phase, job.layer, bounds, this.branchMap)
+      drawForegroundOccluders(g, phase, job.layer, bounds, this.branchMap, this.sideMap)
     }
     const ss = this.chunkSS
     const texSize = Math.round(CHUNK * ss)
@@ -659,6 +787,7 @@ export class WarungScene extends Phaser.Scene {
     rt.destroy(); g.destroy()
     const img = this.add.image(chunkX, chunkY, job.key).setOrigin(0).setDepth(job.depth)
     img.setDisplaySize(CHUNK, CHUNK)
+    if (this.fadeStartAt) img.setAlpha(this.fadeProgress())
     this.chunks.set(job.key, img)
     const ms = performance.now() - started
     if (ms > 60) console.info(`[city] chunk ${job.key} baked in ${ms.toFixed(0)}ms`)
@@ -686,21 +815,28 @@ export class WarungScene extends Phaser.Scene {
       sig += `|${b.menu}:${b.portions < 1 ? 0 : Math.max(1, Math.min(6, Math.ceil(b.portions / 6)))}`
     }
     if (sig === this.restoSig && this.restoImg) return
+    const phaseChanged = this.restoSig !== '' && this.restoSig.split('|')[0] !== phase
     this.restoSig = sig
     const g = this.make.graphics({}, false)
     this.drawRestoStatic(g, phase, night, batches)
     const texW = Math.round(RESTO_BOUNDS.w * RESTO_SS)
     const texH = Math.round(RESTO_BOUNDS.h * RESTO_SS)
     g.setScale(RESTO_SS)
-    const key = 'resto-static'
+    const key = `resto-static-${++this.restoTexSeq}`
     const rt = this.add.renderTexture(0, 0, texW, texH).setVisible(false)
     rt.draw(g, -RESTO_BOUNDS.x * RESTO_SS, -RESTO_BOUNDS.y * RESTO_SS)
     rt.render()
-    if (this.textures.exists(key)) this.textures.remove(key)
     rt.saveTexture(key)
     rt.destroy(); g.destroy()
-    if (this.restoImg) this.restoImg.setTexture(key)
-    else this.restoImg = this.add.image(RESTO_BOUNDS.x, RESTO_BOUNDS.y, key).setOrigin(0).setDepth(3)
+    if (phaseChanged && this.restoImg) {
+      this.fadingImgs.push({ obj: this.restoImg, key: this.restoImg.texture.key, kind: 'resto' })
+      this.restoImg = this.add.image(RESTO_BOUNDS.x, RESTO_BOUNDS.y, key).setOrigin(0).setDepth(3)
+        .setAlpha(this.fadeStartAt ? this.fadeProgress() : 1)
+    } else if (this.restoImg) {
+      const old = this.restoImg.texture.key
+      this.restoImg.setTexture(key)
+      if (old !== key) this.textures.remove(old)
+    } else this.restoImg = this.add.image(RESTO_BOUNDS.x, RESTO_BOUNDS.y, key).setOrigin(0).setDepth(3)
     this.restoImg.setDisplaySize(RESTO_BOUNDS.w, RESTO_BOUNDS.h)
     this.restoImg.setVisible(true)
   }
@@ -783,8 +919,8 @@ export class WarungScene extends Phaser.Scene {
   }
 
   /** Animated resto bits over the baked static layer: steam + people. */
-  private drawRestoDynamic(g: Phaser.GameObjects.Graphics, t: number, game: GameState | null, phase: Phase, night: boolean): void {
-    const light = night ? 0.78 : 1
+  private drawRestoDynamic(g: Phaser.GameObjects.Graphics, t: number, game: GameState | null, phase: Phase): void {
+    const light = this.lightF
     if (phase === 'masak' || phase === 'jualan') {
       for (let i = 0; i < 3; i++) {
         const x = px(2.55 + i * 0.55, 1.6); const y = py(2.55 + i * 0.55, 1.6, 42)
@@ -795,12 +931,19 @@ export class WarungScene extends Phaser.Scene {
         }
       }
     }
-    const tables: [number, number][] = [[5.6, 2.2], [6.9, 3.0], [5.9, 3.6]]
-    tables.forEach(([gx, gy], i) => {
-      if ((phase === 'jualan' || !night) && i < 2) {
-        person(g, gx - 0.62, gy + 0.05, SHIRTS[i + 2] ?? 0x5a7a2e, { seated: true, bob: Math.sin(t * 2.4 + i * 2) * 1.2, scale: 0.95, facing: 1, light, hijab: i === 0 ? 0x94586a : undefined, peci: i === 1 })
-      }
+    // Seated diners at the indoor meja makan (eating bob, plates in
+    // front of them); count follows regulars, title screen shows 3.
+    const diners = game ? Math.min(7, 2 + Math.floor(game.regulars.length / 2)) : 3
+    const seats: [number, number, 1 | -1][] = []
+    for (const [gx, gy] of INDOOR_TABLES) { seats.push([gx - 0.78, gy, 1]); seats.push([gx + 0.78, gy, -1]) }
+    seats.slice(0, phase === 'malam' ? 3 : diners).forEach(([gx, gy, f], i) => {
+      person(g, gx, gy, SHIRTS[(i + 2) % SHIRTS.length] ?? 0x5a7a2e, {
+        seated: true, bob: Math.sin(t * 2.6 + i * 1.9) * 1.5, scale: 0.98, facing: f, light,
+        hijab: i % 3 === 0 ? [0x94586a, 0x4a7a72, 0xb0707e][i % 3] : undefined,
+        peci: i % 4 === 2, cap: i % 5 === 4 ? 0x4a6a82 : undefined,
+      })
     })
+    this.drawTerraceDiners(g, t, game, light)
     const bob = Math.sin(t * 3) * 1.6
     if (phase === 'belanja') {
       person(g, 0.4, 5.0, 0x9e4a3a, { bob, apron: true, light })
@@ -809,16 +952,58 @@ export class WarungScene extends Phaser.Scene {
       }
     } else person(g, 4.9, 3.75, 0x9e4a3a, { bob, apron: true, light })
     if (phase !== 'malam') person(g, 3.1, 2.15, 0x4a6a82, { bob: Math.sin(t * 4 + 2) * 1.6, skin: 0xa86a42, peci: true, apron: true, light })
-    if (phase === 'jualan' || !game) person(g, 6.3, 2.9, 0xb89a4a, { bob: Math.sin(t * 3.4 + 1) * 1.6, hijab: 0xc9a86a, skin: 0xd69a68, apron: true, light })
+    if (phase === 'jualan' || !game) {
+      // Uni serving: walks a loop between the meja makan with a tray
+      const wp: [number, number][] = [[4.75, 3.1], [6.15, 1.75], [7.55, 3.15], [6.2, 4.0]]
+      const seg = (t * 0.14) % wp.length
+      const i0 = Math.floor(seg); const fr = seg - i0
+      const [ax, ay] = wp[i0]!; const [bx, by] = wp[(i0 + 1) % wp.length]!
+      const ux = ax + (bx - ax) * fr; const uy = ay + (by - ay) * fr
+      person(g, ux, uy, 0xb89a4a, { walk: t * 7.5, hijab: 0xc9a86a, skin: 0xd69a68, apron: true, light, facing: bx >= ax ? 1 : -1 })
+      const tx = px(ux, uy); const ty = py(ux, uy, 40)
+      g.fillStyle(0xd8dce0); g.fillEllipse(tx + 13, ty, 22, 8)
+      g.fillStyle(0xffffff); g.fillEllipse(tx + 13, ty - 3, 15, 6)
+      g.fillStyle(0x8a3b1e); g.fillEllipse(tx + 13, ty - 5, 10, 4.5)
+    }
     if (phase === 'malam') {
-      person(g, 6.1, 3.1, 0x6a7a4a, { seated: true, hijab: 0x8a6a8e, skin: 0xb87a4e, light })
-      person(g, 6.9, 2.6, 0xb89a4a, { seated: true, hijab: 0xc9a86a, skin: 0xd69a68, light })
-      person(g, 5.5, 2.5, 0x4a6a82, { seated: true, skin: 0xa86a42, peci: true, light })
+      person(g, 6.17, 2.55, 0x6a7a4a, { seated: true, facing: 1, hijab: 0x8a6a8e, skin: 0xb87a4e, light })
+      person(g, 7.73, 2.55, 0xb89a4a, { seated: true, facing: -1, hijab: 0xc9a86a, skin: 0xd69a68, light })
+      person(g, 6.95, 1.77, 0x4a6a82, { seated: true, skin: 0xa86a42, peci: true, light })
       for (const gx of [3.2, 5, 6.8]) {
         const x = px(gx, 3.2); const y = py(gx, 3.2, 118)
         g.lineStyle(2, 0x231a16); g.lineBetween(x, y, x, y + 22)
         g.fillStyle(0xffd98a); g.fillCircle(x, y + 28, 8)
       }
+    }
+  }
+
+  /** Customers seated at outdoor terrace tables of bought side plots. */
+  private drawTerraceDiners(g: Phaser.GameObjects.Graphics, t: number, game: GameState | null, light: number): void {
+    if (!game) return
+    let n = 0
+    for (const id of ['rumahUni', 'kosPutra'] as const) {
+      if (game.sidePlots[id]?.status !== 'open') continue
+      for (const [gx, gy] of SIDE_TABLES[id]) {
+        // 2 diners per table, eating bob; a third joins sometimes
+        const spots: [number, number, 1 | -1][] = [[gx - 0.72, gy, 1], [gx + 0.72, gy, -1]]
+        if (n % 2 === 0) spots.push([gx, gy + 0.72, 1])
+        for (const [sx, sy, f] of spots) {
+          if (!this.inView(px(sx, sy), py(sx, sy))) continue
+          person(g, sx, sy, SHIRTS[(n + 3) % SHIRTS.length] ?? 0x6a7a4a, {
+            seated: true, bob: Math.sin(t * 2.5 + n * 1.7) * 1.5, scale: 0.98, facing: f, light,
+            hijab: n % 3 === 1 ? [0x8a6a8e, 0xb0707e, 0x4a7a72][n % 3] : undefined,
+            peci: n % 5 === 3, cap: n % 6 === 5 ? 0x94586a : undefined,
+          })
+          n++
+        }
+      }
+      // pelayan serving the terrace when staffed, else player checks in
+      const [tx, ty] = SIDE_TABLES[id][1]!
+      const sway = Math.sin(t * 0.5 + (id === 'rumahUni' ? 0 : 2)) * 0.55
+      person(g, tx + sway, ty + 1.05, 0x2e7a6a, {
+        walk: t * 7, apron: true, light, facing: Math.cos(t * 0.5) >= 0 ? 1 : -1,
+        hijab: id === 'kosPutra' ? 0xc9a86a : undefined,
+      })
     }
   }
 
@@ -840,15 +1025,31 @@ export class WarungScene extends Phaser.Scene {
   }
 
   private drawTablesStatic(g: Phaser.GameObjects.Graphics): void {
-    const tables: [number, number][] = [[5.6, 2.2], [6.9, 3.0], [5.9, 3.6]]
-    tables.forEach(([gx, gy], i) => {
-      box(g, gx - 0.42, gy - 0.42, gx + 0.42, gy + 0.42, 8, 34, 0x9a6a42)
-      slab(g, gx - 0.48, gy - 0.48, gx + 0.48, gy + 0.48, 36, 0xb98a56)
-      g.fillStyle(0xffffff); g.fillEllipse(px(gx - 0.18, gy), py(gx - 0.18, gy, 38), 20, 10)
-      g.fillStyle(MENU_COLORS[['rendang', 'ayam_pop', 'dendeng'][i] ?? 'rendang'] ?? 0x8a3b1e); g.fillEllipse(px(gx - 0.18, gy), py(gx - 0.18, gy, 40), 14, 7)
-      g.fillStyle(0xf2c14e); g.fillRect(px(gx + 0.24, gy + 0.1) - 3, py(gx + 0.24, gy + 0.1, 48), 6, 11)
-      box(g, gx - 0.75, gy - 0.15, gx - 0.48, gy + 0.15, 8, 22, 0x7a5230)
-      box(g, gx + 0.48, gy - 0.15, gx + 0.75, gy + 0.15, 8, 22, 0x7a5230)
+    // Proper meja makan + kursi with backs, big enough to read at
+    // hero zoom (Tanaka: "i dont see any chair or table").
+    INDOOR_TABLES.forEach(([gx, gy], i) => {
+      g.fillStyle(0x1c2430, 0.2); g.fillEllipse(px(gx, gy) + 3, py(gx, gy) + 4, 82, 26)
+      for (const [cx, cy, back] of [[gx - 0.78, gy, -1], [gx + 0.78, gy, 1], [gx, gy - 0.78, -1], [gx, gy + 0.78, 1]] as const) {
+        box(g, cx - 0.21, cy - 0.21, cx + 0.21, cy + 0.21, 8, 26, 0x7a5230)
+        slab(g, cx - 0.23, cy - 0.23, cx + 0.23, cy + 0.23, 27, 0x8a6540)
+        const bx = px(cx, cy); const by = py(cx, cy, 27)
+        g.fillStyle(0x6a4a2e)
+        g.fillRect(bx + (back < 0 ? -14 : 8), by - 26, 6, 28)
+        g.fillStyle(0x8a6540); g.fillRect(bx + (back < 0 ? -14 : 8), by - 26, 6, 6)
+        g.fillRect(bx + (back < 0 ? -14 : 8), by - 14, 6, 4)
+      }
+      box(g, gx - 0.16, gy - 0.16, gx + 0.16, gy + 0.16, 8, 38, 0x6a4a2e)
+      slab(g, gx - 0.56, gy - 0.56, gx + 0.56, gy + 0.56, 40, 0x9a6a42)
+      slab(g, gx - 0.56, gy - 0.56, gx + 0.56, gy + 0.56, 41.4, 0xb98a56)
+      // tablecloth runner + plates of food + drinks + sambal bowl
+      slab(g, gx - 0.56, gy - 0.18, gx + 0.56, gy + 0.18, 42.2, i % 2 ? 0xa8261d : 0x0e7c6b)
+      for (const [ox, oy, col] of [[-0.3, -0.12, 'rendang'], [0.28, 0.2, 'ayam_pop'], [0.02, -0.34, 'dendeng']] as const) {
+        g.fillStyle(0xffffff); g.fillEllipse(px(gx + ox, gy + oy), py(gx + ox, gy + oy, 44), 23, 11)
+        g.fillStyle(MENU_COLORS[col] ?? 0x8a3b1e); g.fillEllipse(px(gx + ox, gy + oy), py(gx + ox, gy + oy, 46), 16, 8)
+      }
+      g.fillStyle(0xf2c14e); g.fillRect(px(gx + 0.38, gy - 0.26) - 3, py(gx + 0.38, gy - 0.26, 56), 6, 13)
+      g.fillStyle(0xb5762e); g.fillRect(px(gx - 0.42, gy + 0.32) - 3, py(gx - 0.42, gy + 0.32, 56), 6, 13)
+      g.fillStyle(0xa8261d); g.fillEllipse(px(gx, gy + 0.05), py(gx, gy + 0.05, 47), 13, 7)
     })
   }
 
@@ -932,14 +1133,14 @@ export class WarungScene extends Phaser.Scene {
       const gy1 = i % 2 ? -16.6 : -24.9
       if (this.inView(px(gx, gy1), py(gx, gy1))) {
         person(g, gx, gy1, SHIRTS[(i + 2) % SHIRTS.length] ?? 0x6a7a4a,
-          { walk: t * 7 + i * 1.9, scale: 0.92, facing: 1, light: night ? 0.78 : 1,
+          { walk: t * 7 + i * 1.9, scale: 0.92, facing: 1, light: this.lightF,
             hijab: i % 3 === 0 ? 0x8a6a8e : undefined, peci: i % 4 === 2 })
       }
       const gy = ((t * (0.55 + i * 0.1) + i * 11.3) % 84) - 30
       const gx2 = i % 2 ? -18.45 : -25.75
       if (this.inView(px(gx2, gy), py(gx2, gy))) {
         person(g, gx2, gy, SHIRTS[(i + 4) % SHIRTS.length] ?? 0x6a7a4a,
-          { walk: t * 7.2 + i * 2.3, scale: 0.92, facing: i % 2 ? -1 : 1, light: night ? 0.78 : 1,
+          { walk: t * 7.2 + i * 2.3, scale: 0.92, facing: i % 2 ? -1 : 1, light: this.lightF,
             hijab: i % 3 === 1 ? 0x4a7a72 : undefined })
       }
     }
@@ -957,7 +1158,7 @@ export class WarungScene extends Phaser.Scene {
         bob: Math.sin(t * 3.2 + i * 1.7) * 1.8,
         hijab: variant % 3 === 0 ? [0x8a6a8e, 0x4a7a72, 0xb0707e][variant % 3] : undefined,
         peci: variant % 5 === 2, cap: variant % 5 === 4 ? 0x4a6a82 : undefined,
-        light: night ? 0.78 : 1,
+        light: this.lightF,
       })
       // Patience bar tight above the head (peci top is y-60): the old
       // 48-wide bar at y-62 overlapped hair and stuck out sideways,
@@ -972,7 +1173,7 @@ export class WarungScene extends Phaser.Scene {
       const gy = i % 2 ? 13.35 : 5.95
       if (!this.inView(px(gx, gy), py(gx, gy))) continue
       person(g, gx, gy, SHIRTS[(i + 3) % SHIRTS.length] ?? 0x6a7a4a,
-        { walk: t * 7 + i * 2.1, scale: 0.92, facing: 1, light: night ? 0.78 : 1,
+        { walk: t * 7 + i * 2.1, scale: 0.92, facing: 1, light: this.lightF,
           hijab: i % 3 === 0 ? 0x4a7a72 : undefined, peci: i % 4 === 1, cap: i % 4 === 3 ? 0x94586a : undefined })
     }
     for (let i = 0; i < 6; i++) {
@@ -980,7 +1181,7 @@ export class WarungScene extends Phaser.Scene {
       const gx = i % 2 ? 21.15 : 13.85
       if (!this.inView(px(gx, gy), py(gx, gy))) continue
       person(g, gx, gy, SHIRTS[(i + 1) % SHIRTS.length] ?? 0x6a7a4a,
-        { walk: t * 7.4 + i * 1.7, scale: 0.92, facing: i % 2 ? -1 : 1, light: night ? 0.78 : 1,
+        { walk: t * 7.4 + i * 1.7, scale: 0.92, facing: i % 2 ? -1 : 1, light: this.lightF,
           hijab: i % 3 === 1 ? 0x8a6a8e : undefined })
     }
     for (let i = 0; i < 6; i++) {
@@ -988,7 +1189,7 @@ export class WarungScene extends Phaser.Scene {
       const gy = i % 2 ? 27.35 : 39.05
       if (!this.inView(px(gx, gy), py(gx, gy))) continue
       person(g, gx, gy, SHIRTS[(i + 1) % SHIRTS.length] ?? 0x6a7a4a,
-        { walk: t * 6.8 + i * 2.7, scale: 0.92, facing: 1, light: night ? 0.78 : 1,
+        { walk: t * 6.8 + i * 2.7, scale: 0.92, facing: 1, light: this.lightF,
           hijab: i % 3 === 2 ? 0xb0707e : undefined, peci: i % 4 === 0 })
     }
     // Vehicles: one lane per direction with follow gaps and perempatan
@@ -1018,8 +1219,9 @@ export class WarungScene extends Phaser.Scene {
     const SS = 3 // supersample; canvas holds the sheared parallelogram
     const cw = Math.ceil(W * SS)
     const ch = Math.ceil((H + W / 2) * SS)
-    const key = night ? 'resto-sign-night' : 'resto-sign-day'
-    if (this.textures.exists(key)) this.textures.remove(key)
+    // Unique key per bake: a fading old sign must never share (and
+    // lose) its texture when labels rebuild mid-transition.
+    const key = `resto-sign-${night ? 'night' : 'day'}-${++this.signTexSeq}`
     const tex = this.textures.createCanvas(key, cw, ch)
     if (!tex) return null
     const ctx = tex.getContext()
@@ -1068,8 +1270,17 @@ export class WarungScene extends Phaser.Scene {
     // Minigame overlay is screen-space: rebuild its texts on resize.
     if (minigameMenu) sig += `|${Math.round(this.cssW)}x${Math.round(this.cssH)}`
     if (sig === this.labelSig) return
+    const labelPhaseChanged = this.labelSig !== '' && this.labelSig.split('|')[0] !== phase
     this.labelSig = sig
+    if (labelPhaseChanged && this.signImg) {
+      this.labels?.remove(this.signImg, false)
+      this.signImg.setDepth(5)
+      this.fadingImgs.push({ obj: this.signImg, key: this.signImg.texture.key, kind: 'sign' })
+      this.signImg = null
+    }
+    const oldSignKey = !labelPhaseChanged ? this.signImg?.texture.key : undefined
     this.labels?.removeAll(true)
+    if (oldSignKey) this.textures.remove(oldSignKey)
     for (const z of this.zones) z.destroy()
     this.zones = []
     for (const tx of this.miniTexts) tx.destroy()
@@ -1089,14 +1300,18 @@ export class WarungScene extends Phaser.Scene {
     // border + halo so it reads as a lit sign.
     const nightSign = phase === 'malam' || phase === 'tutup'
     const sign = this.roofSign(nightSign)
-    if (sign) this.labels?.add(sign)
+    this.signImg = sign
+    if (sign) {
+      if (labelPhaseChanged && this.fadeStartAt) sign.setAlpha(this.fadeProgress())
+      this.labels?.add(sign)
+    }
     this.label(px(4.9, 4.95), py(4.9, 4.95, 106), 'ETALASE', '#4F7A35', '#F6EBD3', '11px')
     // DAPUR sits below-left of the sign board (old spot at world
     // 528,33 landed right on it); this clears board, badges and toast.
     this.label(470, 74, 'DAPUR', '#B85C2E', '#F6EBD3', '11px')
     this.label(px(7.25, 4.5), py(7.25, 4.5, 94), 'KASIR', '#2E5F7A', '#F6EBD3', '11px')
     if (phase === 'belanja') this.label(px(0.2, 5.1), py(0.2, 5.1, 110), 'PASAR PAGI', '#4F7A35', '#F6EBD3', '14px')
-    if (phase === 'malam') this.label(px(6.2, 2.9), py(6.2, 2.9, 98), 'MEJA KELUARGA', '#7A4F9E', '#F6EBD3', '11px')
+    this.label(px(6.3, 2.95), py(6.3, 2.95, 104), phase === 'malam' ? 'MEJA KELUARGA' : 'MEJA MAKAN', '#7A4F9E', '#F6EBD3', '11px')
     // ANTRE sign sits left of the queue start, arrow pointing right at
     // customer 1: overhead badges run diagonally through world
     // x~415-539, y~113-182 (positions 1-5), so the old spot above the

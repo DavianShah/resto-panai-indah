@@ -67,7 +67,7 @@ describe('tycoon core', () => {
     const back = parseSave(serializeSave(s))
     expect(back.state?.name).toBe('Sari'); expect(back.state?.cash).toBe(s.cash)
     const v1 = parseSave(JSON.stringify({ schemaVersion: 1, player: { name: 'Lama' }, money: 2_000_000 }))
-    expect(v1.state?.schemaVersion).toBe(3); expect(v1.state?.cash).toBe(17_000_000)
+    expect(v1.state?.schemaVersion).toBe(4); expect(v1.state?.cash).toBe(17_000_000)
     expect(parseSave('{"schemaVersion":99}').error).toBeTruthy()
     expect(parseSave('bukan json').error).toBeTruthy()
   })
