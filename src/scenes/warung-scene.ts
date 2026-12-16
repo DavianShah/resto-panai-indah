@@ -25,7 +25,7 @@ const CHUNK_MARGIN = 160
 const RESTO_BOUNDS = { x: 240, y: -84, w: 530, h: 430 }
 const RESTO_SS = 2
 
-interface ChunkJob { key: string; layer: 'city' | 'mid' | 'front'; depth: number; cx: number; cy: number; dist: number }
+interface ChunkJob { key: string; layer: 'city' | 'mid' | 'front' | 'east'; depth: number; cx: number; cy: number; dist: number }
 interface VehicleDraw { depth: number; gx: number; gy: number; kind: string; color: number; dir: 1 | -1; axis: 'x' | 'y'; parked: boolean }
 
 /**
@@ -577,7 +577,10 @@ export class WarungScene extends Phaser.Scene {
       const layers = occluders ? [
         { name: 'city', depth: 1, prio: 0 },
         { name: 'mid', depth: 2.5, prio: 1 },
-        { name: 'front', depth: 3.5, prio: 2 },
+        // KOS PUTRA only: east neighbour stands in front of the resto
+        // platform corner in iso depth, above the baked resto (3).
+        { name: 'east', depth: 3.05, prio: 2 },
+        { name: 'front', depth: 3.5, prio: 3 },
       ] as const : [
         { name: 'city', depth: 1, prio: 0 },
       ] as const
@@ -587,6 +590,11 @@ export class WarungScene extends Phaser.Scene {
       const viewCy = view.y + view.height / 2
       for (const layer of layers) {
         for (let cy = cy0; cy <= cy1; cy++) for (let cx = cx0; cx <= cx1; cx++) {
+          // east layer only exists around KOS PUTRA (world ~600..920, 80..420)
+          if (layer.name === 'east') {
+            const bx = WORLD.x + cx * CHUNK; const by = WORLD.y + cy * CHUNK
+            if (bx + CHUNK < 560 || bx > 960 || by + CHUNK < 40 || by > 460) continue
+          }
           const key = `${layer.name}-${phase}-${cx}-${cy}`
           needed.add(key)
           if (!this.chunks.has(key)) {
@@ -718,8 +726,8 @@ export class WarungScene extends Phaser.Scene {
     // Gonjong roof over the back of the resto: continuous concave-horn
     // silhouette (centre tallest), extruded in depth; open front stays
     // clear so etalase/sign/interior remain readable.
-    slab(g, X0 - 0.25, Y0 - 0.25, X1 + 0.25, 2.95, 116, shade(0x4a3226, 0.72))
-    drawGonjongRoof(g, X0 - 0.3, X1 + 0.3, 0.72, 2.78, 118, 104, 0x4a3226,
+    slab(g, X0 - 0.15, Y0 - 0.25, X1 + 0.15, 2.95, 116, shade(0x4a3226, 0.72))
+    drawGonjongRoof(g, X0 - 0.18, X1 + 0.18, 0.72, 2.78, 118, 104, 0x4a3226,
       { peaks: 5, tint: night ? 0.74 : 1 })
     for (const gx of [2.3, 7.7]) {
       const x = px(gx, 5.15); const y = py(gx, 5.15)
@@ -876,8 +884,11 @@ export class WarungScene extends Phaser.Scene {
       [px(7.44, 4.65), py(7.44, 4.65, 55)], [px(7.06, 4.65), py(7.06, 4.65, 55)]], 0x23272e)
     poly(g, [[px(7.1, 4.65), py(7.1, 4.65, 67)], [px(7.4, 4.65), py(7.4, 4.65, 67)],
       [px(7.4, 4.65), py(7.4, 4.65, 57)], [px(7.1, 4.65), py(7.1, 4.65, 57)]], 0x9fe8b0)
-    box(g, 7.55, 1.3, 8.0, 1.9, 8, 78, 0xd8e4ea)
-    poly(g, [[px(7.6, 1.9), py(7.6, 1.9, 72)], [px(7.95, 1.9), py(7.95, 1.9, 72)], [px(7.95, 1.9), py(7.95, 1.9, 30)], [px(7.6, 1.9), py(7.6, 1.9, 30)]], 0x9fc6d8, 0.8)
+    // Kulkas minuman against the back wall by the dapur. It used to
+    // stand flush with the open east edge (gx 7.55..8.0), where it
+    // read as a grey pillar hanging over the gang/KOS PUTRA.
+    box(g, 4.35, 1.2, 4.8, 1.8, 8, 72, 0xd8e4ea)
+    poly(g, [[px(4.4, 1.8), py(4.4, 1.8, 66)], [px(4.75, 1.8), py(4.75, 1.8, 66)], [px(4.75, 1.8), py(4.75, 1.8, 28)], [px(4.4, 1.8), py(4.4, 1.8, 28)]], 0x9fc6d8, 0.8)
   }
 
   /** Reused vehicle draw list (no per-frame allocation/sort closures). */

@@ -62,7 +62,15 @@ function isFrontBuilding(b: BSpec): boolean {
 }
 /** Mid occluders stand in front of north/west ring traffic only. */
 function isMidBuilding(b: BSpec): boolean {
-  return !isFrontBuilding(b) && (b.y0 >= -16.5 || b.x0 >= -17.5)
+  return !isFrontBuilding(b) && !isEastNeighbour(b) && (b.y0 >= -16.5 || b.x0 >= -17.5)
+}
+/** KOS PUTRA sits east of the resto on the same row: in iso depth it
+ * stands IN FRONT of the resto's east edge, so it bakes in its own
+ * layer above the resto (depth 3.05), not with the mid occluders
+ * behind it — otherwise the resto platform slab slices across the
+ * kos facade and its west wall reads as a floating grey pillar. */
+function isEastNeighbour(b: BSpec): boolean {
+  return b.label === 'KOS PUTRA'
 }
 export const WORLD = { x: -3980, y: -2180, w: 8000, h: 4650 }
 export const GRID = { x0: -53, x1: 79, y0: -47, y1: 71 }
@@ -114,13 +122,14 @@ const CORE_BUILDINGS: BSpec[] = [
   { x0: -10, y0: -4.5, x1: -6.5, y1: -1.5, h: 95, wall: 0xd8e8d0, roof: 0x4f7a35, label: 'PUSKESMAS', labelBg: '#2E7A6A' },
   { x0: -5.5, y0: -4, x1: -2.5, y1: -1.5, h: 140, wall: 0xd8e4ea, roof: 0x3a6a8a, kind: 'ruko' },
   // Resto neighbours pulled back/shrunk (Tanaka: platform overlapped the
-  // side houses): 2.0-tile gang alleys both sides of the resto footprint
-  // gx 2..8 (roof eaves clear by ~1.5 tiles), labels centred on each house.
+  // side houses): gang alleys both sides of the resto footprint gx 2..8
+  // (west 2.0 tiles, east 3.1 tiles to KOS PUTRA so its facade clears
+  // the resto platform corner on screen), labels centred on each house.
   { x0: -2.8, y0: 1.2, x1: 0, y1: 4.4, h: 86, wall: 0xf0d9b0, roof: 0xa8542e, label: 'RUMAH UNI', labelBg: '#5d7a4a' },
   { x0: -6.5, y0: 1, x1: -3.5, y1: 4.4, h: 105, wall: 0xf0dcc8, roof: 0x8f4a3a },
   { x0: -10, y0: 1, x1: -7.5, y1: 4.4, h: 90, wall: 0xd0e0c8, roof: 0x5d7a4a },
   { x0: -13.5, y0: 1, x1: -11, y1: 4.4, h: 125, wall: 0xe8dcc0, roof: 0xb85c2e },
-  { x0: 10, y0: 1, x1: 12.8, y1: 4.6, h: 104, wall: 0xd8e4ea, roof: 0x2e5f7a, label: 'KOS PUTRA', labelBg: '#2E5F7A', labelDy: -16 },
+  { x0: 11.1, y0: 0.8, x1: 13.7, y1: 4.4, h: 104, wall: 0xd8e4ea, roof: 0x2e5f7a, label: 'KOS PUTRA', labelBg: '#2E5F7A', labelDy: -16 },
   { x0: 22.1, y0: 1.1, x1: 26, y1: 4.4, h: 130, wall: 0xf0e0c0, roof: 0x4a3226, kind: 'gonjong', label: 'RUMAH GADANG', labelBg: '#A8261D' },
   { x0: 26.1, y0: 0.5, x1: 29.1, y1: 4.4, h: 100, wall: 0xc8dcc8, roof: 0x4f7a35 },
   { x0: 30.1, y0: 0.5, x1: 32.6, y1: 4.4, h: 150, wall: 0xf2d8b8, roof: 0xa85a34, kind: 'ruko' },
@@ -970,16 +979,16 @@ export function drawCity(g: Phaser.GameObjects.Graphics, phase: 'day' | 'dawn' |
   }
   // gang alleys flanking the resto: paved cut + selokan drain + steps,
   // low detail only so the gaps read as clear separation, not clutter
-  for (const gx of [0.69, 8.69]) {
-    slab(g, gx, 0.9, gx + 0.62, 5.05, 1.12, night ? 0x6e675a : 0xa89a82)
-    slab(g, gx + 0.44, 0.9, gx + 0.58, 5.05, 1.2, night ? 0x27312c : 0x44544a, 0.9)
+  for (const [gx, gw] of [[0.69, 0.62], [8.3, 2.5]] as const) {
+    slab(g, gx, 0.9, gx + gw, 5.05, 1.12, night ? 0x6e675a : 0xa89a82)
+    slab(g, gx + gw - 0.18, 0.9, gx + gw - 0.04, 5.05, 1.2, night ? 0x27312c : 0x44544a, 0.9)
     for (let gy = 1.5; gy < 5; gy += 1.5) {
-      slab(g, gx + 0.04, gy, gx + 0.42, gy + 0.34, 2.4, night ? 0x7a7264 : 0xbfb096)
+      slab(g, gx + 0.04, gy, gx + Math.min(0.42, gw - 0.2), gy + 0.34, 2.4, night ? 0x7a7264 : 0xbfb096)
     }
   }
   // yellow genset/kontainer box, shrunk and tucked against KOS PUTRA's
   // front-east corner (was 9.5..12.1 bridging the resto-to-kos gap)
-  box(g, 11.4, 4.72, 12.85, 5.28, 0, 28, 0xe5a823)
+  box(g, 12.2, 4.55, 13.65, 5.1, 0, 28, 0xe5a823)
   // Indonesian street props (baked with the city)
   const props: { x: number; y: number; draw: () => void }[] = []
   const prop = (gx: number, gy: number, draw: () => void) => props.push({ x: px(gx, gy), y: py(gx, gy), draw })
@@ -1200,17 +1209,19 @@ export function drawCity(g: Phaser.GameObjects.Graphics, phase: 'day' | 'dawn' |
  */
 export function drawForegroundOccluders(
   g: Phaser.GameObjects.Graphics, phase: 'day' | 'dawn' | 'night',
-  which: 'mid' | 'front' = 'front', bounds?: Bounds, branches?: BranchStatusMap,
+  which: 'mid' | 'front' | 'east' = 'front', bounds?: Bounds, branches?: BranchStatusMap,
 ): void {
   const night = phase === 'night'
   const tint = night ? 0.84 : phase === 'dawn' ? 0.9 : 1
   const items: { depth: number; draw: () => void }[] = []
   BUILDINGS.forEach((b) => {
-    if (which === 'front' ? !isFrontBuilding(b) : !isMidBuilding(b)) return
+    if (which === 'east' ? !isEastNeighbour(b)
+      : which === 'front' ? !isFrontBuilding(b) : !isMidBuilding(b)) return
     if (!buildingInBounds(bounds, b)) return
     items.push({ depth: b.x0 + b.y0, draw: () => drawBuilding(g, b, night, tint) })
   })
   for (const p of BRANCH_PLOTS) {
+    if (which === 'east') continue
     if (which === 'front' ? !isFrontPlot(p) : isFrontPlot(p)) continue
     if (!buildingInBounds(bounds, { ...p, wall: 0, roof: 0 })) continue
     const status = branchStatus(branches, p.id)
