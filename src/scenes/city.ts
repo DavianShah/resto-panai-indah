@@ -113,11 +113,14 @@ const CORE_BUILDINGS: BSpec[] = [
   { x0: -14.5, y0: -4.5, x1: -11, y1: -1.5, h: 120, wall: 0xf0dcc8, roof: 0xa8542e },
   { x0: -10, y0: -4.5, x1: -6.5, y1: -1.5, h: 95, wall: 0xd8e8d0, roof: 0x4f7a35, label: 'PUSKESMAS', labelBg: '#2E7A6A' },
   { x0: -5.5, y0: -4, x1: -2.5, y1: -1.5, h: 140, wall: 0xd8e4ea, roof: 0x3a6a8a, kind: 'ruko' },
-  { x0: -2.6, y0: 1.2, x1: 0.9, y1: 4.4, h: 86, wall: 0xf0d9b0, roof: 0xa8542e, label: 'RUMAH UNI', labelBg: '#5d7a4a', labelDx: 52 },
+  // Resto neighbours pulled back/shrunk (Tanaka: platform overlapped the
+  // side houses): 2.0-tile gang alleys both sides of the resto footprint
+  // gx 2..8 (roof eaves clear by ~1.5 tiles), labels centred on each house.
+  { x0: -2.8, y0: 1.2, x1: 0, y1: 4.4, h: 86, wall: 0xf0d9b0, roof: 0xa8542e, label: 'RUMAH UNI', labelBg: '#5d7a4a' },
   { x0: -6.5, y0: 1, x1: -3.5, y1: 4.4, h: 105, wall: 0xf0dcc8, roof: 0x8f4a3a },
   { x0: -10, y0: 1, x1: -7.5, y1: 4.4, h: 90, wall: 0xd0e0c8, roof: 0x5d7a4a },
   { x0: -13.5, y0: 1, x1: -11, y1: 4.4, h: 125, wall: 0xe8dcc0, roof: 0xb85c2e },
-  { x0: 9.2, y0: 1, x1: 12.4, y1: 4.6, h: 104, wall: 0xd8e4ea, roof: 0x2e5f7a, label: 'KOS PUTRA', labelBg: '#2E5F7A', labelDx: 57, labelDy: -16 },
+  { x0: 10, y0: 1, x1: 12.8, y1: 4.6, h: 104, wall: 0xd8e4ea, roof: 0x2e5f7a, label: 'KOS PUTRA', labelBg: '#2E5F7A', labelDy: -16 },
   { x0: 22.1, y0: 1.1, x1: 26, y1: 4.4, h: 130, wall: 0xf0e0c0, roof: 0x4a3226, kind: 'gonjong', label: 'RUMAH GADANG', labelBg: '#A8261D' },
   { x0: 26.1, y0: 0.5, x1: 29.1, y1: 4.4, h: 100, wall: 0xc8dcc8, roof: 0x4f7a35 },
   { x0: 30.1, y0: 0.5, x1: 32.6, y1: 4.4, h: 150, wall: 0xf2d8b8, roof: 0xa85a34, kind: 'ruko' },
@@ -442,7 +445,7 @@ function palm(g: Phaser.GameObjects.Graphics, gx: number, gy: number, s = 1, tin
 function banana(g: Phaser.GameObjects.Graphics, gx: number, gy: number, s = 1, tint = 1): void {
   const x = px(gx, gy); const y = py(gx, gy)
   g.fillStyle(0x231a16, 0.16); g.fillEllipse(x, y + 2, 28 * s, 9 * s)
-  g.fillStyle(shade(0x7ab86a, tint)); g.fillRect(x - 3 * s, y - 30 * s, 6 * s, 30 * s)
+  poly(g, [[x - 3.4 * s, y], [x + 3.4 * s, y], [x + 2 * s, y - 30 * s], [x - 2 * s, y - 30 * s]], shade(0x7ab86a, tint))
   for (let i = 0; i < 6; i++) {
     const a = -Math.PI * 0.92 + (i / 5) * Math.PI * 0.95
     const ex = x + Math.cos(a) * 30 * s; const ey = y - 30 * s + Math.sin(a) * 20 * s
@@ -466,7 +469,7 @@ function warungTenda(g: Phaser.GameObjects.Graphics, gx: number, gy: number, col
     shade(0xf6ebd3, tint))
   for (let i = 0; i < 5; i++) {
     const x = px(gx + 0.35 + i * 0.36, gy + 1.38); const y = py(gx + 0.35 + i * 0.36, gy + 1.38, 57)
-    g.fillStyle(shade(color, tint)); g.fillRect(x - 4, y - 4, 8, 8)
+    g.fillStyle(shade(color, tint)); g.fillCircle(x, y, 3.6)
   }
   for (let i = 0; i < 3; i++) {
     const x = px(gx + 0.45 + i * 0.55, gy + 1.62); const y = py(gx + 0.45 + i * 0.55, gy + 1.62)
@@ -644,8 +647,8 @@ function drawDisorder(g: Phaser.GameObjects.Graphics, night: boolean, bounds?: B
   const binAt = (gx: number, gy: number, col: number) => put(gx, gy, () => {
     const x = px(gx, gy); const y = py(gx, gy)
     g.fillStyle(0x141a12, 0.22); g.fillEllipse(x, y + 2, 24, 8)
-    g.fillStyle(shade(col, tint)); g.fillRect(x - 9, y - 24, 18, 24)
-    g.fillStyle(shade(col, 0.72 * tint)); g.fillRect(x - 10, y - 28, 20, 5)
+    g.fillStyle(shade(col, tint)); g.fillRoundedRect(x - 9, y - 24, 18, 24, 3)
+    g.fillStyle(shade(col, 0.72 * tint)); g.fillRoundedRect(x - 10, y - 28, 20, 5, 2)
     g.fillStyle(shade(0xe8e2d2, tint), 0.85); g.fillRect(x - 5, y - 31, 10, 4) // sampah poking out
   })
   const karungAt = (gx: number, gy: number, n: number) => put(gx, gy, () => {
@@ -672,7 +675,7 @@ function drawDisorder(g: Phaser.GameObjects.Graphics, night: boolean, bounds?: B
   for (let i = 0; i < 130; i++) {
     const band = H_ROADS[Math.floor(rand() * H_ROADS.length)]!
     const gx = -50 + rand() * 126
-    if (gx > 0.5 && gx < 10 && band.a0 === 6.9) continue // resto forecourt stays tidy
+    if (gx > -0.3 && gx < 10.3 && band.a0 === 6.9) continue // resto forecourt + gangs stay tidy
     if (nearJunction(gx, V_ROADS, 1.8)) continue
     const gy = rand() > 0.5 ? band.a0 - 0.55 - rand() * 1.1 : band.a1 + 0.55 + rand() * 1.1
     const roll = rand()
@@ -691,8 +694,8 @@ function drawDisorder(g: Phaser.GameObjects.Graphics, night: boolean, bounds?: B
     if (r() > 0.5) grassAt(gx + 1.8, 27.15)
   }
   const messyBikes: [number, number, number][] = [
-    [-18.5, 19.15, 0x3d4450], [-17.6, 19.5, 0x9e4a3a], [26.5, 19.2, 0x2e6a62],
-    [27.4, 19.55, 0xb89a4a], [-6.5, 28.0, 0x4a6a82], [44.5, 19.2, 0x94586a],
+    [-18.5, 19.15, 0x3d4450], [-17.35, 19.5, 0x9e4a3a], [26.5, 19.2, 0x2e6a62],
+    [27.65, 19.55, 0xb89a4a], [-6.5, 28.0, 0x4a6a82], [44.5, 19.2, 0x94586a],
     [-26, 13.15, 0x2e6a62], [33, 5.55, 0x3d4450], [-42, 28.0, 0x9e4a3a],
   ]
   for (const [gx, gy, col] of messyBikes) {
@@ -727,8 +730,8 @@ function drawDisorder(g: Phaser.GameObjects.Graphics, night: boolean, bounds?: B
       const cols = [0xe0483a, 0xf2c14e, 0x4a90c2, 0xf6ebd3]
       for (let i = 0; i < 3; i++) {
         const t = 0.22 + i * 0.26
-        g.fillStyle(shade(cols[Math.floor(r() * cols.length)] ?? 0xe0483a, tint), 0.94)
-        g.fillRect(x0 + (x1 - x0) * t - 6, y0 + (y1 - y0) * t + Math.sin(t * Math.PI) * 7, 12, 15)
+        g.fillStyle(shade(cols[Math.floor(r() * cols.length)] ?? 0xe0483a, tint), 0.92)
+        g.fillRoundedRect(x0 + (x1 - x0) * t - 5.5, y0 + (y1 - y0) * t + Math.sin(t * Math.PI) * 7, 11, 14, 2.5)
       }
     }
   }
@@ -878,8 +881,8 @@ export function drawCity(g: Phaser.GameObjects.Graphics, phase: 'day' | 'dawn' |
     const gx = GX0 + rand() * (GX1 - GX0); const gy = 23.1 + rand() * 3.6
     if (!inBounds(bounds, px(gx, gy), py(gx, gy), 50)) continue
     const x = px(gx, gy); const y = py(gx, gy)
-    g.fillStyle([0xe8e2d2, 0x4a90c2, 0xe0483a, 0x7ab86a][Math.floor(rand() * 4)] ?? 0xe8e2d2, 0.75)
-    g.fillRect(x, y, 5 + rand() * 5, 3)
+    g.fillStyle([0xe8e2d2, 0x4a90c2, 0xe0483a, 0x7ab86a][Math.floor(rand() * 4)] ?? 0xe8e2d2, 0.7)
+    g.fillEllipse(x, y, 5 + rand() * 5, 2.6)
   }
   // embankment railing both banks: posts + double rail, some bent/missing
   for (const gy of [22.72, 27.02]) {
@@ -965,7 +968,18 @@ export function drawCity(g: Phaser.GameObjects.Graphics, phase: 'day' | 'dawn' |
     if (buildingInBounds(bounds, { ...p, wall: 0, roof: 0 })) drawBranchPlot(g, p, status, night)
     labels.push(...branchLabels(p, status, openCount))
   }
-  box(g, 9.5, 4.6, 12.1, 5.3, 0, 34, 0xe5a823)
+  // gang alleys flanking the resto: paved cut + selokan drain + steps,
+  // low detail only so the gaps read as clear separation, not clutter
+  for (const gx of [0.69, 8.69]) {
+    slab(g, gx, 0.9, gx + 0.62, 5.05, 1.12, night ? 0x6e675a : 0xa89a82)
+    slab(g, gx + 0.44, 0.9, gx + 0.58, 5.05, 1.2, night ? 0x27312c : 0x44544a, 0.9)
+    for (let gy = 1.5; gy < 5; gy += 1.5) {
+      slab(g, gx + 0.04, gy, gx + 0.42, gy + 0.34, 2.4, night ? 0x7a7264 : 0xbfb096)
+    }
+  }
+  // yellow genset/kontainer box, shrunk and tucked against KOS PUTRA's
+  // front-east corner (was 9.5..12.1 bridging the resto-to-kos gap)
+  box(g, 11.4, 4.72, 12.85, 5.28, 0, 28, 0xe5a823)
   // Indonesian street props (baked with the city)
   const props: { x: number; y: number; draw: () => void }[] = []
   const prop = (gx: number, gy: number, draw: () => void) => props.push({ x: px(gx, gy), y: py(gx, gy), draw })
@@ -999,7 +1013,7 @@ export function drawCity(g: Phaser.GameObjects.Graphics, phase: 'day' | 'dawn' |
   prop(-22.1, -16.6, () => spanduk(g, -24.5, -19.7, -16.6, 0xe5a823))
   // ojek pangkalan: parked bikes row + sign pole near resto corner
   prop(-3.4, 13.8, () => {
-    for (let i = 0; i < 3; i++) bike(g, -4.3 + i * 0.85, 13.85, 1, [0x3d4450, 0x9e4a3a, 0x2e6a62][i] ?? 0x3d4450, night, true)
+    for (let i = 0; i < 3; i++) bike(g, -5.9 + i * 1.65, 13.85, 1, [0x3d4450, 0x9e4a3a, 0x2e6a62][i] ?? 0x3d4450, night, true)
     const x = px(-1.6, 13.7); const y = py(-1.6, 13.7)
     g.lineStyle(3, 0x6a5238); g.lineBetween(x, y, x, y - 78)
     g.fillStyle(0x0e7c6b); g.fillRoundedRect(x - 26, y - 104, 52, 28, 5)
@@ -1013,7 +1027,7 @@ export function drawCity(g: Phaser.GameObjects.Graphics, phase: 'day' | 'dawn' |
     const gx = -52 + rand() * 130; const gy = -46 + rand() * 116
     if (H_ROADS.some((r) => gy > r.a0 - 2.1 && gy < r.a1 + 2.1)) continue
     if (V_ROADS.some((r) => gx > r.a0 - 2.1 && gx < r.a1 + 2.1)) continue
-    if (gx > 0.8 && gx < 9.2 && gy > 0 && gy < 6.2) continue
+    if (gx > -0.3 && gx < 10.3 && gy > 0 && gy < 6.2) continue // resto + gang alleys
     if (gy > 17.8 && gy < 28.8) continue
     if (BUILDINGS.some((b) => gx > b.x0 - 0.7 && gx < b.x1 + 0.7 && gy > b.y0 - 0.7 && gy < b.y1 + 0.7)) continue
     if (BRANCH_PLOTS.some((b) => gx > b.x0 - 0.8 && gx < b.x1 + 0.8 && gy > b.y0 - 0.8 && gy < b.y1 + 0.9)) continue
@@ -1034,7 +1048,10 @@ export function drawCity(g: Phaser.GameObjects.Graphics, phase: 'day' | 'dawn' |
     else if (kind < 0.52) banana(g, gx, gy, 0.95)
     else tree(g, gx, gy, 0.85 + kind * 0.45)
   }
-  tree(g, 1.3, 5.1, 1.05); tree(g, 8.85, 4.85, 0.95)
+  // flanking street trees on the sidewalk in front of the gang mouths,
+  // clear of the resto platform/roof corners (were 1.3,5.1 / 8.85,4.85,
+  // canopies overlapping both neighbours and the resto)
+  tree(g, 0.9, 6.1, 0.85); tree(g, 9.7, 6.15, 0.85)
   // Street lamps along every road. Heads are collected and drawn
   // after the dawn/night overlay below: the old single r62 circle at
   // 15% alpha, darkened by the night overlay, read as huge grey

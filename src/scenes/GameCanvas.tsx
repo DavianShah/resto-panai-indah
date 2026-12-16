@@ -2,33 +2,74 @@ import { useEffect, useRef } from 'react'
 import Phaser from 'phaser'
 import { WarungScene } from './warung-scene'
 
+/**
+ * Full-viewport canvas, no letterbox. The game size is the host's CSS
+ * size multiplied by a capped devicePixelRatio (backing store =
+ * CSS x DPR, so edges/text render crisp instead of nearest-neighbour
+ * chunky), and the Scale Manager zoom of 1/DPR shrinks the CSS box
+ * back to exactly fill the host at any aspect ratio. The scene reads
+ * DPR back as 1/scale.zoom and CSS size as scale.width / DPR.
+ *
+ * DPR cap: at most 2, and at most ~4.2M backing pixels total, so a
+ * big retina desktop does not pay full 2x fill-rate for a 2D scene.
+ */
+function renderDpr(cssW: number, cssH: number): number {
+  const areaCap = Math.sqrt(4_200_000 / Math.max(1, cssW * cssH))
+  return Math.max(1, Math.min(window.devicePixelRatio || 1, 2, areaCap))
+}
+
 export function GameCanvas() {
   const host = useRef<HTMLDivElement>(null)
   useEffect(() => {
     if (!host.current) return
+    const el = host.current
+    const cssW = Math.max(1, el.clientWidth || window.innerWidth)
+    const cssH = Math.max(1, el.clientHeight || window.innerHeight)
+    const dpr = renderDpr(cssW, cssH)
     const game = new Phaser.Game({
       type: Phaser.AUTO,
-      parent: host.current,
-      width: 960,
-      height: 600,
-      pixelArt: true,
+      parent: el,
+      width: Math.round(cssW * dpr),
+      height: Math.round(cssH * dpr),
+      antialias: true,
+      pixelArt: false,
+      roundPixels: false,
       backgroundColor: '#a8d4e8',
-      scale: { mode: Phaser.Scale.FIT, autoCenter: Phaser.Scale.CENTER_BOTH },
+      powerPreference: 'high-performance',
+      scale: { mode: Phaser.Scale.NONE, zoom: 1 / dpr },
       scene: [WarungScene],
       banner: false,
     })
-    return () => { game.destroy(true) }
+    let lastW = cssW
+    let lastH = cssH
+    const applySize = (w: number, h: number) => {
+      if (w < 1 || h < 1 || (Math.abs(w - lastW) < 1 && Math.abs(h - lastH) < 1)) return
+      lastW = w
+      lastH = h
+      const nextDpr = renderDpr(w, h)
+      // Set zoom directly (not setZoom) so resize() below is the single
+      // RESIZE event, already carrying the new DPR for the scene.
+      game.scale.zoom = 1 / nextDpr
+      game.scale.resize(Math.round(w * nextDpr), Math.round(h * nextDpr))
+    }
+    const observer = new ResizeObserver((entries) => {
+      const rect = entries[0]?.contentRect
+      if (rect) applySize(rect.width, rect.height)
+    })
+    observer.observe(el)
+    const onWindowResize = () => applySize(el.clientWidth, el.clientHeight)
+    window.addEventListener('resize', onWindowResize)
+    window.addEventListener('orientationchange', onWindowResize)
+    return () => {
+      observer.disconnect()
+      window.removeEventListener('resize', onWindowResize)
+      window.removeEventListener('orientationchange', onWindowResize)
+      game.destroy(true)
+    }
   }, [])
-  const cam = (action: string) => window.dispatchEvent(new CustomEvent('resto-cam', { detail: action }))
   return (
     <div className="phaser-wrap">
       <div ref={host} className="phaser-host" aria-label="Adegan kota dan resto" />
-      <div className="cam-controls" aria-label="Kamera">
-        <button type="button" title="Perbesar" onClick={() => cam('in')}>+</button>
-        <button type="button" title="Perkecil" onClick={() => cam('out')}>−</button>
-        <button type="button" title="Ke resto" onClick={() => cam('resto')}>⌂</button>
-        <button type="button" title="Lihat seluruh kota" onClick={() => cam('city')}>⛶</button>
-      </div>
     </div>
   )
 }

@@ -2,12 +2,13 @@ import Phaser from 'phaser'
 import { box, poly, px, py, shade, slab } from './iso'
 
 /**
- * Detailed pixel-art isometric buildings: 2D drawing, strong 3D read.
+ * Detailed isometric buildings: 2D drawing, strong 3D read.
  * Light comes from the north-west: roof top lightest, south face mid,
- * east face darkest — same shading law for every building. Detail is
- * placed in 2-3px "pixel" blocks (speckle, brick courses, tile rows,
- * window frames/curtains/AC/balconies, shopfront goods, roof clutter)
- * so facades read as textured sprites, not flat vector boxes.
+ * east face darkest — same shading law for every building. Detail
+ * (fine low-alpha speckle, brick courses, tile rows, window
+ * frames/curtains/AC/balconies, shopfront goods, roof clutter) is
+ * softened from the old chunky 8-bit blocks so facades read as
+ * textured, not flat vector boxes and not pixel-art sprites.
  * Deterministic per building (seeded by footprint) so the baked city
  * texture and the foreground-occluder texture match pixel for pixel.
  */
@@ -46,27 +47,27 @@ function speckle(g: G, b: BSpec, face: Face, rand: () => number, tint: number, z
   const u0 = face === 's' ? b.x0 : b.y0
   const u1 = face === 's' ? b.x1 : b.y1
   const area = (u1 - u0) * zTop
-  const n = Math.min(300, Math.round(area * 0.55))
+  const n = Math.min(220, Math.round(area * 0.38))
   const base = face === 's' ? 0.78 : 0.62
   for (let i = 0; i < n; i++) {
     const u = u0 + 0.06 + rand() * (u1 - u0 - 0.12)
     const z = 4 + rand() * (zTop - 8)
     const [x, y] = pt(b, face, u, z)
-    const f = base * (rand() > 0.5 ? 1.07 : 0.93)
-    g.fillStyle(shade(b.wall, f * tint), 0.55)
-    g.fillRect(x, y, rand() > 0.6 ? 3 : 2, 2)
+    const f = base * (rand() > 0.5 ? 1.045 : 0.96)
+    g.fillStyle(shade(b.wall, f * tint), 0.34)
+    g.fillRect(x, y, rand() > 0.6 ? 2 : 1.5, 1.4)
   }
   // brick courses + panel seams
   for (let z = 12; z < zTop - 4; z += 11) {
-    faceLine(g, b, face, u0 + 0.03, z, u1 - 0.03, z, shade(b.wall, base * 0.88 * tint), 0.35, 1.2)
+    faceLine(g, b, face, u0 + 0.03, z, u1 - 0.03, z, shade(b.wall, base * 0.9 * tint), 0.22, 1)
   }
   for (let u = u0 + 0.85; u < u1 - 0.2; u += 0.85) {
-    faceLine(g, b, face, u, 4, u, zTop - 4, shade(b.wall, base * 0.9 * tint), 0.28, 1.2)
+    faceLine(g, b, face, u, 4, u, zTop - 4, shade(b.wall, base * 0.92 * tint), 0.18, 1)
   }
   // weather stains near the base
   for (let i = 0; i < 7; i++) {
     const u = u0 + rand() * (u1 - u0 - 0.3)
-    quad(g, b, face, u, u + 0.16 + rand() * 0.2, 2, 10 + rand() * 26, shade(b.wall, base * 0.72 * tint), 0.3)
+    quad(g, b, face, u, u + 0.16 + rand() * 0.2, 2, 10 + rand() * 26, shade(b.wall, base * 0.76 * tint), 0.22)
   }
 }
 
@@ -124,15 +125,15 @@ function windowUnit(g: G, b: BSpec, face: Face, u: number, z0: number, night: bo
       for (let i = 0; i < 3; i++) {
         const lx = px(u - 0.05 + i * 0.2, b.y1 + 0.36); const ly = py(u - 0.05 + i * 0.2, b.y1 + 0.36, z0 + 12)
         g.fillStyle(shade(cols[Math.floor(rand() * cols.length)] ?? 0xe0483a, tint))
-        g.fillRect(lx, ly, 11, 13 + rand() * 5)
-        g.fillStyle(shade(0x231a16, tint), 0.18); g.fillRect(lx, ly + 11, 11, 3)
+        g.fillRoundedRect(lx, ly, 10, 12 + rand() * 5, 2.5)
+        g.fillStyle(shade(0x231a16, tint), 0.14); g.fillRoundedRect(lx, ly + 10, 10, 3, 1.5)
       }
     }
     // potted plant on the balcony
     const [gx2, gy2] = [px(u + w + 0.02, b.y1 + 0.2), py(u + w + 0.02, b.y1 + 0.2, z0 - 7)]
-    g.fillStyle(shade(0xb85c2e, tint)); g.fillRect(gx2 - 4, gy2 - 7, 8, 7)
-    g.fillStyle(shade(0x4f7a35, tint)); g.fillRect(gx2 - 6, gy2 - 15, 12, 8)
-    g.fillStyle(shade(0x6fa04a, tint)); g.fillRect(gx2 - 4, gy2 - 18, 7, 5)
+    g.fillStyle(shade(0xb85c2e, tint)); g.fillRoundedRect(gx2 - 4, gy2 - 7, 8, 7, 2)
+    g.fillStyle(shade(0x4f7a35, tint)); g.fillEllipse(gx2, gy2 - 11, 13, 9)
+    g.fillStyle(shade(0x6fa04a, tint)); g.fillEllipse(gx2 - 1, gy2 - 15, 9, 6.5)
   }
 }
 
@@ -221,13 +222,15 @@ function doorPorch(g: G, b: BSpec, rand: () => number, tint: number): void {
 function bush(g: G, gx: number, gy: number, rand: () => number, tint: number): void {
   const x = px(gx, gy); const y = py(gx, gy)
   g.fillStyle(0x141a12, 0.2); g.fillEllipse(x, y + 2, 26, 8)
+  g.fillStyle(shade(0x33592a, tint)); g.fillEllipse(x, y - 9, 27, 15)
   for (let i = 0; i < 9; i++) {
-    g.fillStyle(shade([0x3f7a35, 0x4f8a3e, 0x6fa04a, 0x2e5f2a][Math.floor(rand() * 4)] ?? 0x4f8a3e, tint))
-    g.fillRect(x - 13 + rand() * 22, y - 8 - rand() * 13, 6, 6)
+    g.fillStyle(shade([0x3f7a35, 0x4f8a3e, 0x6fa04a, 0x2e5f2a][Math.floor(rand() * 4)] ?? 0x4f8a3e, tint), 0.95)
+    const w = 8 + (i % 3) * 2.2
+    g.fillEllipse(x - 10 + rand() * 20, y - 6 - rand() * 12, w, w * 0.72)
   }
   for (let i = 0; i < 3; i++) {
     g.fillStyle(shade([0xe0483a, 0xf2c14e, 0xf28ab0][Math.floor(rand() * 3)] ?? 0xe0483a, tint))
-    g.fillRect(x - 10 + rand() * 18, y - 16 + rand() * 10, 3, 3)
+    g.fillCircle(x - 9 + rand() * 18, y - 15 + rand() * 10, 1.9)
   }
 }
 
@@ -247,8 +250,8 @@ function shopfront(g: G, b: BSpec, night: boolean, rand: () => number, tint: num
     for (let u = b.x0 + 0.3; u < b.x1 - 0.35; u += 0.17) {
       if (rand() > 0.82) continue
       const [x, y] = pt(b, 's', u, z + 9)
-      g.fillStyle(shade([0xe0483a, 0xf2c14e, 0x4a90c2, 0x7ab86a, 0xf2762e, 0xf6ebd3][Math.floor(rand() * 6)] ?? 0xe0483a, tint), night ? 0.95 : 0.8)
-      g.fillRect(x, y, 4, 7)
+      g.fillStyle(shade([0xe0483a, 0xf2c14e, 0x4a90c2, 0x7ab86a, 0xf2762e, 0xf6ebd3][Math.floor(rand() * 6)] ?? 0xe0483a, tint), night ? 0.92 : 0.75)
+      g.fillRoundedRect(x, y, 3.6, 6.5, 1.2)
     }
   }
   const panes = Math.max(3, Math.floor((b.x1 - b.x0) / 0.62))
@@ -260,7 +263,7 @@ function shopfront(g: G, b: BSpec, night: boolean, rand: () => number, tint: num
   if (!night) { // glass shine
     poly(g, [pt(b, 's', b.x0 + 0.5, 56), pt(b, 's', b.x0 + 0.95, 56), pt(b, 's', b.x0 + 0.6, 8), pt(b, 's', b.x0 + 0.3, 8)], 0xeaf6fa, 0.22)
   }
-  // sign board with pixel lettering blocks (+ night glow)
+  // sign board with lettering blocks (+ night glow)
   if (night) quad(g, b, 's', b.x0 + 0.08, b.x1 - 0.08, 58, 90, 0xffc46b, 0.22)
   quad(g, b, 's', b.x0 + 0.14, b.x1 - 0.14, 62, 86, shade(b.roof, 1.08 * tint))
   quad(g, b, 's', b.x0 + 0.14, b.x1 - 0.14, 83, 86, shade(0xf6ebd3, tint))
@@ -347,19 +350,19 @@ function hipRoof(g: G, b: BSpec, rand: () => number, tint: number): void {
   for (let r = 1; r < 6; r++) {
     const t = r / 6
     const a = lerpPt(eaveS[0], ridge[0], t); const c = lerpPt(eaveS[1], ridge[1], t)
-    g.lineStyle(1.7, shade(b.roof, 0.72 * tint), 0.75); g.lineBetween(a[0], a[1], c[0], c[1])
+    g.lineStyle(1.3, shade(b.roof, 0.76 * tint), 0.55); g.lineBetween(a[0], a[1], c[0], c[1])
     const a2 = lerpPt(eaveN[0], ridge[0], t); const c2 = lerpPt(eaveN[1], ridge[1], t)
-    g.lineStyle(1.5, shade(b.roof, 0.88 * tint), 0.6); g.lineBetween(a2[0], a2[1], c2[0], c2[1])
+    g.lineStyle(1.2, shade(b.roof, 0.9 * tint), 0.45); g.lineBetween(a2[0], a2[1], c2[0], c2[1])
   }
   for (let sIdx = 0; sIdx <= 14; sIdx++) {
     const t = sIdx / 14
     const a = lerpPt(eaveS[0], eaveS[1], t); const c = lerpPt(ridge[0], ridge[1], t)
-    g.lineStyle(1.2, shade(b.roof, 0.78 * tint), 0.5); g.lineBetween(a[0], a[1], c[0], c[1])
+    g.lineStyle(1, shade(b.roof, 0.82 * tint), 0.35); g.lineBetween(a[0], a[1], c[0], c[1])
   }
-  for (let i = 0; i < 26; i++) { // roof pixel speckle
+  for (let i = 0; i < 20; i++) { // fine roof speckle
     const t = rand(); const sIdx = rand()
     const p = lerpPt(lerpPt(eaveS[0], eaveS[1], sIdx), lerpPt(ridge[0], ridge[1], sIdx), t)
-    g.fillStyle(shade(b.roof, (rand() > 0.5 ? 1.06 : 0.8) * tint), 0.6); g.fillRect(p[0], p[1], 3, 2)
+    g.fillStyle(shade(b.roof, (rand() > 0.5 ? 1.04 : 0.88) * tint), 0.38); g.fillRect(p[0], p[1], 2, 1.4)
   }
   // seng (corrugated metal) or tarpaulin patch on some roofs — very kampung
   const patchRoll = rand()
@@ -398,10 +401,10 @@ function hipRoof(g: G, b: BSpec, rand: () => number, tint: number): void {
 function flatRoof(g: G, b: BSpec, rand: () => number, tint: number): void {
   const cx = (b.x0 + b.x1) / 2; const cy = (b.y0 + b.y1) / 2
   slab(g, b.x0 - 0.14, b.y0 - 0.14, b.x1 + 0.14, b.y1 + 0.14, b.h + 8, shade(b.roof, tint))
-  for (let i = 0; i < 60; i++) { // roof surface pixel texture
+  for (let i = 0; i < 44; i++) { // fine roof surface texture
     const gx = b.x0 + rand() * (b.x1 - b.x0); const gy = b.y0 + rand() * (b.y1 - b.y0)
-    g.fillStyle(shade(b.roof, (rand() > 0.5 ? 1.1 : 0.86) * tint), 0.65)
-    g.fillRect(px(gx, gy), py(gx, gy, b.h + 8), 3, 2)
+    g.fillStyle(shade(b.roof, (rand() > 0.5 ? 1.06 : 0.92) * tint), 0.4)
+    g.fillRect(px(gx, gy), py(gx, gy, b.h + 8), 2, 1.4)
   }
   // parapet walls with cap highlight
   box(g, b.x0 - 0.14, b.y1 - 0.02, b.x1 + 0.14, b.y1 + 0.14, b.h + 8, b.h + 24, shade(b.wall, tint))
@@ -569,7 +572,7 @@ function gonjongRoof(g: G, b: BSpec, rand: () => number, tint: number): void {
     for (let u = u0 + 0.28; u < u1 - 0.15; u += 0.42) {
       const [x, y] = pt(b, face, u, b.h - 13)
       poly(g, [[x, y - 6], [x + 6, y], [x, y + 6], [x - 6, y]], shade(0xf0a81c, tint))
-      g.fillStyle(shade(0xf6ebd3, tint)); g.fillRect(x - 1.5, y - 1.5, 3, 3)
+      g.fillStyle(shade(0xf6ebd3, tint)); g.fillCircle(x, y, 1.7)
     }
   }
   // stilt posts + shadowed undercroft (rumah gadang sits on tiang)
@@ -654,7 +657,7 @@ function landmarkProps(g: G, b: BSpec, rand: () => number, tint: number): void {
 }
 
 /** Ruko/kos signboard band across the top of the facade (papan nama),
- *  pixel lettering blocks, glowing at night — the classic Indonesian
+ *  lettering blocks, glowing at night — the classic Indonesian
  *  shophouse look. Plus a vertical spanduk banner on one corner. */
 function signBand(g: G, b: BSpec, night: boolean, rand: () => number, tint: number): void {
   const bandCol = [0xa8261d, 0x0e7c6b, 0x2e5f7a, 0xe5a823, 0x7a4f9e][Math.floor(rand() * 5)] ?? 0xa8261d
@@ -768,9 +771,9 @@ function grime(g: G, b: BSpec, rand: () => number, tint: number): void {
     for (let i = 0; i < n; i++) {
       const t = 0.14 + (0.72 * i) / Math.max(1, n - 1) + (rand() - 0.5) * 0.05
       const [x, y] = pt(b, 's', u0 + (u1 - u0) * t, z - Math.sin(t * Math.PI) * 6)
-      g.fillStyle(shade(cols[Math.floor(rand() * cols.length)] ?? 0xe0483a, tint), 0.94)
-      g.fillRect(x - 6, y, 12, 14 + rand() * 8)
-      g.fillStyle(shade(0x231a16, tint), 0.16); g.fillRect(x - 6, y + 12, 12, 3)
+      g.fillStyle(shade(cols[Math.floor(rand() * cols.length)] ?? 0xe0483a, tint), 0.92)
+      g.fillRoundedRect(x - 5.5, y, 11, 13 + rand() * 8, 2.5)
+      g.fillStyle(shade(0x231a16, tint), 0.13); g.fillRoundedRect(x - 5.5, y + 11, 11, 3, 1.5)
     }
   }
   // seng lean-to extension against the south face: sloped corrugated

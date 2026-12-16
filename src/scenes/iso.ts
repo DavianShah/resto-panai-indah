@@ -46,17 +46,29 @@ export function wallY(g: Phaser.GameObjects.Graphics, y0: number, y1: number, gx
 export function tree(g: Phaser.GameObjects.Graphics, gx: number, gy: number, s = 1): void {
   const x = px(gx, gy); const y = py(gx, gy)
   g.fillStyle(0x231a16, 0.18); g.fillEllipse(x, y + 2, 30 * s, 10 * s)
-  g.fillStyle(0x6a4526); g.fillRect(x - 3 * s, y - 26 * s, 6 * s, 26 * s)
-  g.fillStyle(0x8a6238); g.fillRect(x - 3 * s, y - 26 * s, 2.4 * s, 26 * s)
-  // pixel-cluster canopy: deterministic blocks, lit top-left, dark bottom-right
+  // tapered trunk + two branch strokes into the canopy
+  poly(g, [[x - 3.2 * s, y], [x + 3.2 * s, y], [x + 1.8 * s, y - 27 * s], [x - 1.8 * s, y - 27 * s]], 0x6a4526)
+  poly(g, [[x - 3.2 * s, y], [x - 0.8 * s, y], [x - 0.6 * s, y - 27 * s], [x - 1.8 * s, y - 27 * s]], 0x8a6238)
+  g.lineStyle(2.6 * s, 0x6a4526)
+  g.lineBetween(x, y - 24 * s, x - 11 * s, y - 38 * s)
+  g.lineBetween(x, y - 25 * s, x + 10 * s, y - 40 * s)
+  // clustered-ellipse canopy (softened from 6px pixel blocks): dark base
+  // mass, then deterministic blobs graded lit top-left -> dark bottom-right
   let seed = Math.round((gx + 40) * 131 + (gy + 40) * 197) * 2654435761 >>> 0
   const rnd = () => { seed = (seed * 1103515245 + 12345) & 0x7fffffff; return seed / 0x7fffffff }
-  for (let i = 0; i < 46; i++) {
+  const cy = y - 42 * s
+  g.fillStyle(0x33592a); g.fillEllipse(x + 2 * s, cy + 3 * s, 46 * s, 34 * s)
+  g.fillStyle(0x3f7034); g.fillEllipse(x - 2 * s, cy, 42 * s, 31 * s)
+  for (let i = 0; i < 38; i++) {
     const a = rnd() * Math.PI * 2; const r = Math.sqrt(rnd())
-    const bx = x + Math.cos(a) * r * 21 * s; const by = y - 42 * s + Math.sin(a) * r * 17 * s
-    const lit = (bx - x) / s + (by - (y - 42 * s)) / s < -4
-    g.fillStyle(lit ? 0x77b356 : rnd() > 0.5 ? 0x4f8a3e : 0x3a6e30)
-    g.fillRect(bx, by, 6 * s, 6 * s)
+    const bx = x + Math.cos(a) * r * 19 * s; const by = cy + Math.sin(a) * r * 15 * s
+    const litScore = ((bx - x) + (by - cy)) / s // negative = top-left, lit
+    const tone = litScore < -13 ? 0x7ab85c : litScore < -4 ? 0x5da244
+      : litScore < 6 ? (rnd() > 0.5 ? 0x4f8a3e : 0x457a36) : 0x38652e
+    const w = (9 + (i % 4) * 1.7) * s
+    g.fillStyle(tone, 0.94); g.fillEllipse(bx, by, w, w * 0.74)
   }
-  g.fillStyle(0x8fc46a); g.fillRect(x - 12 * s, y - 56 * s, 7 * s, 7 * s); g.fillRect(x - 4 * s, y - 60 * s, 6 * s, 6 * s)
+  g.fillStyle(0x8fc46a, 0.9)
+  g.fillEllipse(x - 10 * s, cy - 13 * s, 13 * s, 8 * s)
+  g.fillEllipse(x - 1 * s, cy - 16 * s, 11 * s, 7 * s)
 }

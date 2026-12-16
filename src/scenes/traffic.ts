@@ -5,7 +5,8 @@
  * - Roads doubled: main asphalt gy 6.9-12.4 (5.5 tiles), centreline gy 9.65;
  *   cross asphalt gx 14.8-20.2 (5.4), centreline gx 17.5. Indonesia drives
  *   on the left, so eastbound uses the north lane, westbound the south.
- * - Car footprint 2.08 long x 0.98 wide (compact hatchback), bike 2.1 x ~0.5.
+ * - Car footprint 2.08 long x 0.98 wide (compact hatchback), bike
+ *   1.48 x 0.44 (compact matic, clearly smaller than the car).
  * - One moving lane per direction plus parking bays on both kerbs, never
  *   two vehicles abreast in a lane: main parked gy 7.4 / 11.9, eastbound
  *   gy 8.7, westbound gy 10.6 (rows clear each other by 0.3+ tiles);
@@ -55,7 +56,7 @@ export interface TrafficState {
 }
 
 /** Half-length of the ground footprint (shadow) per kind, tiles. */
-export const HALF_LEN: Record<VehicleKind, number> = { bike: 1.05, car: 1.04 }
+export const HALF_LEN: Record<VehicleKind, number> = { bike: 0.74, car: 1.04 }
 
 const BRAKE = 3.2 // tiles/s^2
 const ACCEL = 1.6 // tiles/s^2

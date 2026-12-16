@@ -4,8 +4,9 @@ import { px, py, shade } from './iso'
 /**
  * Scale system (world px, tile = 64x32):
  * person 52 tall (door ~64, table top 36, etalase glass top 96)
- * motorbike 80 long, wheel r10, rider head ~64; car compact hatchback
- * 1.96 tiles long, 0.84 tile wide, 44 tall — sits in lane with margin.
+ * motorbike 1.48 tiles long, 0.44 wide, body 28 tall, wheel r7.5,
+ * rider helmet centre z52 — clearly smaller than the car (compact
+ * hatchback 1.96 tiles long, 0.84 tile wide, 44 tall, lane margin).
  * Palette is desaturated toward city colours so movers blend in.
  */
 export interface PersonOpts {
@@ -175,48 +176,53 @@ export function bike(g: Phaser.GameObjects.Graphics, gx: number, gy: number, dir
   const P = frame(gx, gy, dir, axis)
   const L = night ? 0.74 : 1
   const c = (col: number) => shade(col, L)
-  const bob = parked ? 0 : Math.sin(t * 22 + gx) * 0.7
+  const bob = parked ? 0 : Math.sin(t * 22 + gx) * 0.5
   const rot = parked ? 0.6 : t * 9
-  polyP(g, P, [[-1.05, -0.22, 0], [1.05, -0.22, 0], [1.05, 0.3, 0], [-1.05, 0.3, 0]], 0x1c2430, 0.3)
+  // Compact matic proportions (Tanaka: bike read bigger than the car):
+  // 1.48 tiles long x 0.44 wide, body top z28 (leg shield), seat z26,
+  // bars z32.5, mirror z40.5, rider helmet centre z52 like a standing
+  // person — vs car 1.96 long x 0.84 wide x 44 tall.
+  polyP(g, P, [[-0.74, -0.16, 0], [0.74, -0.16, 0], [0.74, 0.22, 0], [-0.74, 0.22, 0]], 0x1c2430, 0.3)
   if (night && !parked) {
-    polyP(g, P, [[0.95, -0.1, 2], [3.1, -0.55, 0], [3.1, 0.55, 0], [0.95, 0.18, 2]], 0xffe9b0, 0.18)
+    polyP(g, P, [[0.68, -0.07, 2], [2.4, -0.42, 0], [2.4, 0.42, 0], [0.68, 0.13, 2]], 0xffe9b0, 0.18)
   }
-  wheelIso(g, P, -0.78, 0, 11, rot, L)
-  wheelIso(g, P, 0.78, 0, 11, rot, L)
+  wheelIso(g, P, -0.53, 0, 7.5, rot, L)
+  wheelIso(g, P, 0.53, 0, 7.5, rot, L)
   const B = (pts: [number, number][], v: number, col: number) =>
     polyP(g, P, pts.map(([u, z]) => [u, v, z + bob] as Pt), col)
-  // rear cowl + leg shield (near plane), seat top, floorboard, exhaust
-  B([[-0.95, 30], [-0.25, 31], [-0.12, 17], [-0.72, 15]], 0.1, c(shade(color, 0.9)))
-  B([[0.52, 39], [0.82, 31], [0.68, 13], [0.36, 15], [0.4, 31]], 0.1, c(color))
-  B([[-0.95, 30], [-0.25, 31], [-0.12, 17], [-0.72, 15]], -0.08, c(shade(color, 0.72)))
-  polyP(g, P, [[-0.88, -0.15, 36 + bob], [0.08, -0.15, 37 + bob], [0.08, 0.15, 37 + bob], [-0.88, 0.15, 36 + bob]], c(0x2a2e34))
-  polyP(g, P, [[-0.35, -0.16, 16 + bob], [0.42, -0.16, 16 + bob], [0.42, 0.16, 16 + bob], [-0.35, 0.16, 16 + bob]], c(0x3a4048))
-  lineP(g, P, [-0.15, 0.18, 11 + bob], [-0.85, 0.18, 9 + bob], 4.5, c(0xb8bec6))
-  lineP(g, P, [0.68, 0.05, 15 + bob], [0.58, 0.05, 43 + bob], 3.6, c(0x3a4048))
-  lineP(g, P, [0.58, -0.22, 45 + bob], [0.58, 0.24, 45 + bob], 3, c(0x2a2e34))
-  lineP(g, P, [0.58, 0.1, 45 + bob], [0.5, 0.2, 54 + bob], 2.4, c(0x2a2e34))
-  const [mx, my] = P(0.48, 0.22, 56 + bob)
-  g.fillStyle(c(0xc8d4dc)); g.fillEllipse(mx, my, 9, 6)
-  const [hx, hy] = P(0.8, 0.08, 34 + bob)
-  g.fillStyle(night && !parked ? 0xfff2c0 : c(0xf2e8c8)); g.fillEllipse(hx, hy, 8, 10)
-  if (night && !parked) { const [tx, ty] = P(-0.97, 0.1, 27 + bob); g.fillStyle(0xff5a4a, 0.85); g.fillCircle(tx, ty, 3) }
-  if (parked) { lineP(g, P, [-0.1, 0.05, 12], [-0.28, 0.34, 0], 3, c(0x3a4048)); return }
-  // rider seated along the axis: legs to pegs, leaning torso, arm to grip
+  // rear cowl (far then near plane) + leg shield, seat top, floorboard, exhaust
+  B([[-0.68, 21], [-0.18, 22], [-0.09, 12], [-0.52, 11]], -0.06, c(shade(color, 0.72)))
+  B([[-0.68, 21], [-0.18, 22], [-0.09, 12], [-0.52, 11]], 0.07, c(shade(color, 0.9)))
+  B([[0.36, 28], [0.58, 22], [0.48, 9], [0.25, 11], [0.28, 22]], 0.07, c(color))
+  polyP(g, P, [[-0.62, -0.11, 25.5 + bob], [0.06, -0.11, 26.5 + bob], [0.06, 0.11, 26.5 + bob], [-0.62, 0.11, 25.5 + bob]], c(0x2a2e34))
+  polyP(g, P, [[-0.25, -0.12, 11.5 + bob], [0.3, -0.12, 11.5 + bob], [0.3, 0.12, 11.5 + bob], [-0.25, 0.12, 11.5 + bob]], c(0x3a4048))
+  lineP(g, P, [-0.1, 0.13, 8 + bob], [-0.6, 0.13, 6.5 + bob], 3.2, c(0xb8bec6))
+  lineP(g, P, [0.48, 0.04, 11 + bob], [0.41, 0.04, 31 + bob], 2.6, c(0x3a4048))
+  lineP(g, P, [0.41, -0.16, 32.5 + bob], [0.41, 0.18, 32.5 + bob], 2.4, c(0x2a2e34))
+  lineP(g, P, [0.41, 0.07, 32.5 + bob], [0.35, 0.15, 39 + bob], 1.8, c(0x2a2e34))
+  const [mx, my] = P(0.34, 0.16, 40.5 + bob)
+  g.fillStyle(c(0xc8d4dc)); g.fillEllipse(mx, my, 7, 4.5)
+  const [hx, hy] = P(0.57, 0.06, 24 + bob)
+  g.fillStyle(night && !parked ? 0xfff2c0 : c(0xf2e8c8)); g.fillEllipse(hx, hy, 6, 7.5)
+  if (night && !parked) { const [tx, ty] = P(-0.69, 0.07, 19 + bob); g.fillStyle(0xff5a4a, 0.85); g.fillCircle(tx, ty, 2.2) }
+  if (parked) { lineP(g, P, [-0.07, 0.04, 9], [-0.2, 0.25, 0], 2.2, c(0x3a4048)); return }
+  // rider seated along the axis: hip on the seat, knee forward, foot on
+  // the floorboard, leaning torso, arm reaching down to the grip
   const shirt = SHIRTS[Math.abs(Math.round(gx * 3 + gy)) % SHIRTS.length] ?? 0x4a6a82
   const limbP = (a: Pt, b: Pt, d: Pt, w: number, col: number) => { lineP(g, P, a, b, w, col); lineP(g, P, b, d, w, col) }
-  limbP([-0.42, 0.14, 39 + bob], [0.02, 0.2, 31 + bob], [-0.02, 0.22, 17 + bob], 7, c(0x37424a))
-  polyP(g, P, [[-0.52, 0.16, 40 + bob], [-0.14, 0.16, 61 + bob], [0.14, 0.16, 58 + bob], [-0.08, 0.16, 39 + bob]], c(shirt))
-  polyP(g, P, [[-0.14, -0.14, 61 + bob], [0.14, -0.14, 58 + bob], [0.14, 0.16, 58 + bob], [-0.14, 0.16, 61 + bob]], c(shade(shirt, 0.85)))
-  limbP([0.06, 0.18, 56 + bob], [0.34, 0.24, 50 + bob], [0.56, 0.24, 45 + bob], 5.5, c(shirt))
-  const [gx2, gy2] = P(0.56, 0.24, 45 + bob)
-  g.fillStyle(c(0xc98a5a)); g.fillCircle(gx2, gy2, 3)
-  const [headX, headY] = P(0.02, 0.02, 68 + bob)
-  const [fwdX, fwdY] = P(0.32, 0.02, 68 + bob)
+  limbP([-0.3, 0.1, 28 + bob], [0.01, 0.15, 22 + bob], [-0.01, 0.16, 12 + bob], 5, c(0x37424a))
+  polyP(g, P, [[-0.37, 0.12, 29 + bob], [-0.1, 0.12, 44 + bob], [0.1, 0.12, 42 + bob], [-0.06, 0.12, 28 + bob]], c(shirt))
+  polyP(g, P, [[-0.1, -0.1, 44 + bob], [0.1, -0.1, 42 + bob], [0.1, 0.12, 42 + bob], [-0.1, 0.12, 44 + bob]], c(shade(shirt, 0.85)))
+  limbP([0.04, 0.14, 40 + bob], [0.24, 0.18, 36 + bob], [0.4, 0.18, 32.5 + bob], 4, c(shirt))
+  const [gx2, gy2] = P(0.4, 0.18, 32.5 + bob)
+  g.fillStyle(c(0xc98a5a)); g.fillCircle(gx2, gy2, 2.2)
+  const [headX, headY] = P(0.01, 0.01, 52 + bob)
+  const [fwdX, fwdY] = P(0.24, 0.01, 52 + bob)
   const fl = Math.hypot(fwdX - headX, fwdY - headY) || 1
   const fx = (fwdX - headX) / fl; const fy = (fwdY - headY) / fl
-  g.fillStyle(c(color)); g.fillCircle(headX, headY, 9)
-  g.fillStyle(c(shade(color, 0.8))); g.fillEllipse(headX, headY + 5, 18, 7)
-  g.fillStyle(0x2a343e, 0.9); g.fillEllipse(headX + fx * 5, headY + fy * 5, 9, 6)
+  g.fillStyle(c(color)); g.fillCircle(headX, headY, 7)
+  g.fillStyle(c(shade(color, 0.8))); g.fillEllipse(headX, headY + 4, 14, 5.5)
+  g.fillStyle(0x2a343e, 0.9); g.fillEllipse(headX + fx * 4, headY + fy * 4, 7, 4.5)
 }
 
 export function car(g: Phaser.GameObjects.Graphics, gx: number, gy: number, dir: 1 | -1,

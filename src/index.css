@@ -76,6 +76,9 @@ svg.icon { width: 21px; height: 21px; flex: none; }
 .canvas-slot { position: absolute; inset: 0; background: #a8d4e8; display: flex; align-items: center; justify-content: center; }
 .phaser-host, .phaser-wrap { width: 100%; height: 100%; }
 .phaser-wrap { position: relative; }
+/* Canvas backing store is CSS x capped DPR; its CSS box always fills
+   the viewport exactly (no letterbox bars at any aspect ratio). */
+.phaser-host canvas { display: block; width: 100% !important; height: 100% !important; touch-action: none; }
 .save-banner { position: absolute; top: 118px; left: 50%; transform: translateX(-50%); z-index: 30;
   background: var(--danger); color: #fff; padding: 9px 16px; border-radius: 10px;
   font-weight: 700; font-size: 14px; box-shadow: var(--shadow-sm); text-align: center; }
@@ -205,13 +208,6 @@ svg.icon { width: 21px; height: 21px; flex: none; }
 .file-chip { display: inline-flex; align-items: center; justify-content: center; }
 .file-chip input { display: none !important; }
 
-/* Camera controls */
-.cam-controls { position: absolute; right: 82px; bottom: 92px; display: flex; flex-direction: column; gap: 6px; z-index: 6; }
-.cam-controls button { width: 42px; height: 42px; min-height: 42px; border-radius: 12px; border: 1px solid var(--line);
-  background: var(--surface); backdrop-filter: blur(10px); color: var(--ink-2); font-size: 18px; font-weight: 700;
-  box-shadow: var(--shadow-sm); transition: background .15s, color .15s; }
-.cam-controls button:hover { background: #fff; color: var(--ink); }
-
 @media (max-width: 899px) {
   .title-screen { justify-content: center; padding: 14px; }
   .title-card { padding: 24px 20px; }
@@ -228,8 +224,6 @@ svg.icon { width: 21px; height: 21px; flex: none; }
   .bottom-nav { max-width: 98vw; padding: 5px; gap: 2px; }
   .nav-step { width: 52px; min-height: 50px; }
   .nav-step small { font-size: 10px; }
-  .cam-controls { bottom: 150px; right: 70px; }
-  .cam-controls button { width: 40px; height: 40px; min-height: 40px; }
   .row { flex-wrap: wrap; }
   .cand-card, .grow { min-width: 0; }
   .panel h2 { overflow-wrap: break-word; }
