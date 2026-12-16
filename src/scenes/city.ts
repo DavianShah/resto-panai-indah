@@ -299,9 +299,15 @@ const OUTER: BSpec[] = [
 
 const BUILDINGS: BSpec[] = [...CORE_BUILDINGS, ...EXPANSION, ...OUTER]
 
-interface Kavling { x0: number; y0: number; x1: number; y1: number; name: string; price: string; signGx?: number }
+interface Kavling { x0: number; y0: number; x1: number; y1: number; name: string; price: string; signGx?: number; sign?: boolean }
 const KAVLING: Kavling[] = [
-  { x0: -1.5, y0: -4.5, x1: 1.5, y1: -1.5, name: 'Kavling Blok A', price: 'Rp 85jt' },
+  // No sign board: this plot sits directly behind the resto, so the
+  // board + DIJUAL labels (depth 1.5, under the resto bake at 3) were
+  // sliced by the gonjong crest — only "DI...L" peeked over the roof
+  // at hero zoom. Raising it clears the finials only by tucking under
+  // the top HUD, and west/east spots hit Rumah Uni / the roof face.
+  // Grass + fence stay, cleanly hidden behind the roof.
+  { x0: -1.5, y0: -4.5, x1: 1.5, y1: -1.5, name: 'Kavling Blok A', price: 'Rp 85jt', sign: false },
   { x0: 44, y0: -15.4, x1: 47.5, y1: -11.8, name: 'Kavling Blok C', price: 'Rp 160jt' },
 ]
 
@@ -420,6 +426,7 @@ function drawKavlingSign(
   }
   const signGx = k.signGx ?? (k.x0 + k.x1) / 2
   const sx = px(signGx, k.y1); const sy = py(signGx, k.y1)
+  if (k.sign === false) return { sx, sy } // fence only, no board
   // Board sized for three centred lines (DIJUAL / name / price): the
   // longest name, 'Tanah Tepi Sungai' at 10px bold, measures ~119px
   // with label padding, so a 132px board keeps every pill on the board
@@ -1059,6 +1066,7 @@ export function drawCity(g: Phaser.GameObjects.Graphics, phase: 'day' | 'dawn' |
     const { sx, sy } = inBounds(bounds, px(signGx, k.y1), py(signGx, k.y1), 220)
       ? drawKavlingSign(g, k)
       : { sx: px(signGx, k.y1), sy: py(signGx, k.y1) }
+    if (k.sign === false) continue
     const depth = k.y0 >= 14.6 ? LABEL_FRONT : LABEL_BEHIND
     labels.push({ x: sx, y: sy - 108, text: 'DIJUAL', bg: '#F0A81C', fg: '#231A16', size: '15px', depth })
     labels.push({ x: sx, y: sy - 88, text: k.name, bg: '#F0A81C', fg: '#231A16', size: '10px', depth })

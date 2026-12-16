@@ -31,7 +31,11 @@ interface ChunkJob { key: string; layer: 'city' | 'mid' | 'front' | 'east'; dept
  * of popping at the phase boundary (Tanaka: switching was rough). */
 const PHASE_FADE_MS = 3800
 const smooth = (x: number) => { const t = Phaser.Math.Clamp(x, 0, 1); return t * t * (3 - 2 * t) }
-const INDOOR_TABLES: [number, number][] = [[5.35, 2.15], [6.95, 2.55], [5.65, 3.55], [7.25, 3.75]]
+// Dining tables sit in the open east/front cutaway on one rug, clear
+// of the kulkas pillar (gx 4.35-4.8), etalase glass (gy>=4.15) and
+// kasir (gx>=6.85, gy>=4.1) so table+chairs+diners read at hero zoom
+// (Tanaka: "i dont see any chair or table in the restaurant").
+const INDOOR_TABLES: [number, number][] = [[5.85, 2.4], [7.1, 2.75], [6.0, 3.65], [7.1, 3.9]]
 interface VehicleDraw { depth: number; gx: number; gy: number; kind: string; color: number; dir: 1 | -1; axis: 'x' | 'y'; parked: boolean }
 
 /**
@@ -112,6 +116,7 @@ export class WarungScene extends Phaser.Scene {
   private minigameDone = false
   private activeMinigame: string | null = null
   private lastSold = 0
+  private soldInit = false
   private traffic: TrafficState = createTraffic()
   private vehiclePool: VehicleDraw[] = []
   // View metrics, refreshed on create/resize (see updateViewMetrics).
@@ -325,21 +330,26 @@ export class WarungScene extends Phaser.Scene {
         if (this.markerX < 300) { this.markerX = 300; this.markerDir = 1 }
       }
     }
+    // soldTotal accrues fractionally (continuous income), so toast
+    // only whole portions: accumulate until >=1, show that count,
+    // keep the remainder. Baseline on first sight so a returning
+    // player's lifetime total doesn't toast as one giant sale.
     const sold = store.game?.soldTotal ?? 0
-    if (sold > this.lastSold && store.game) {
+    if (!store.game) { this.soldInit = false; this.lastSold = 0 }
+    else if (!this.soldInit || sold < this.lastSold) { this.soldInit = true; this.lastSold = sold }
+    else if (sold - this.lastSold >= 1) {
+      const n = Math.floor(sold - this.lastSold)
+      this.lastSold += n
       // Small pill over the etalase counter front. This spot (world
       // ~451,176, rising 14) clears the ANTRE sign (x<=400) and stays
-      // well below the gonjong sign board (y23-57). Consecutive sales
-      // spawn at the same spot so a fading pill aligns behind the next
-      // one instead of double-printing offset text.
-      const txt = this.add.text(px(4.6, 5.5), py(4.6, 5.5, 50), '+ porsi terjual!', {
+      // well below the gonjong sign board (y23-57).
+      const txt = this.add.text(px(4.6, 5.5), py(4.6, 5.5, 50), `+${n} porsi terjual!`, {
         fontFamily: '"Plus Jakarta Sans", sans-serif', fontSize: '13px', fontStyle: 'bold', color: '#0e5a52',
         backgroundColor: '#ffc93c', padding: { x: 8, y: 3 }, resolution: 2,
       }).setOrigin(0.5).setDepth(20)
       this.tweens.add({ targets: txt, y: txt.y - 14, alpha: 0, duration: 1100, ease: 'Cubic.easeOut',
         onComplete: () => txt.destroy() })
     }
-    this.lastSold = sold
     stepTraffic(this.traffic, delta / 1000)
     this.draw(time / 1000, store.game, store.minigameMenu !== null)
     this.syncLabels(store.game, store.minigameMenu)
@@ -935,7 +945,7 @@ export class WarungScene extends Phaser.Scene {
     // front of them); count follows regulars, title screen shows 3.
     const diners = game ? Math.min(7, 2 + Math.floor(game.regulars.length / 2)) : 3
     const seats: [number, number, 1 | -1][] = []
-    for (const [gx, gy] of INDOOR_TABLES) { seats.push([gx - 0.78, gy, 1]); seats.push([gx + 0.78, gy, -1]) }
+    for (const [gx, gy] of INDOOR_TABLES) { seats.push([gx - 0.72, gy, 1]); seats.push([gx + 0.72, gy, -1]) }
     seats.slice(0, phase === 'malam' ? 3 : diners).forEach(([gx, gy, f], i) => {
       person(g, gx, gy, SHIRTS[(i + 2) % SHIRTS.length] ?? 0x5a7a2e, {
         seated: true, bob: Math.sin(t * 2.6 + i * 1.9) * 1.5, scale: 0.98, facing: f, light,
@@ -954,7 +964,7 @@ export class WarungScene extends Phaser.Scene {
     if (phase !== 'malam') person(g, 3.1, 2.15, 0x4a6a82, { bob: Math.sin(t * 4 + 2) * 1.6, skin: 0xa86a42, peci: true, apron: true, light })
     if (phase === 'jualan' || !game) {
       // Uni serving: walks a loop between the meja makan with a tray
-      const wp: [number, number][] = [[4.75, 3.1], [6.15, 1.75], [7.55, 3.15], [6.2, 4.0]]
+      const wp: [number, number][] = [[4.8, 3.25], [5.1, 2.2], [6.5, 3.1], [7.85, 3.2], [6.45, 4.05]]
       const seg = (t * 0.14) % wp.length
       const i0 = Math.floor(seg); const fr = seg - i0
       const [ax, ay] = wp[i0]!; const [bx, by] = wp[(i0 + 1) % wp.length]!
@@ -966,9 +976,9 @@ export class WarungScene extends Phaser.Scene {
       g.fillStyle(0x8a3b1e); g.fillEllipse(tx + 13, ty - 5, 10, 4.5)
     }
     if (phase === 'malam') {
-      person(g, 6.17, 2.55, 0x6a7a4a, { seated: true, facing: 1, hijab: 0x8a6a8e, skin: 0xb87a4e, light })
-      person(g, 7.73, 2.55, 0xb89a4a, { seated: true, facing: -1, hijab: 0xc9a86a, skin: 0xd69a68, light })
-      person(g, 6.95, 1.77, 0x4a6a82, { seated: true, skin: 0xa86a42, peci: true, light })
+      person(g, 6.38, 2.75, 0x6a7a4a, { seated: true, facing: 1, hijab: 0x8a6a8e, skin: 0xb87a4e, light })
+      person(g, 7.82, 2.75, 0xb89a4a, { seated: true, facing: -1, hijab: 0xc9a86a, skin: 0xd69a68, light })
+      person(g, 7.1, 2.03, 0x4a6a82, { seated: true, skin: 0xa86a42, peci: true, light })
       for (const gx of [3.2, 5, 6.8]) {
         const x = px(gx, 3.2); const y = py(gx, 3.2, 118)
         g.lineStyle(2, 0x231a16); g.lineBetween(x, y, x, y + 22)
@@ -1025,32 +1035,49 @@ export class WarungScene extends Phaser.Scene {
   }
 
   private drawTablesStatic(g: Phaser.GameObjects.Graphics): void {
-    // Proper meja makan + kursi with backs, big enough to read at
-    // hero zoom (Tanaka: "i dont see any chair or table").
+    // Meja makan + kursi that read at hero zoom (Tanaka: "i dont see
+    // any chair or table"): one deep-red rug marks the dining zone on
+    // the cream floor, tables wear cream cloths with a coloured skirt
+    // + runner (brown-on-brown tops vanished against the counters),
+    // chairs get coloured seat cushions and taller backs.
+    slab(g, 4.9, 1.55, 7.95, 4.55, 8.7, 0x8f2a20)
+    slab(g, 5.07, 1.72, 7.78, 4.38, 8.9, 0xa83a28)
+    slab(g, 5.25, 1.9, 7.6, 4.2, 9.1, 0x93301f)
     INDOOR_TABLES.forEach(([gx, gy], i) => {
-      g.fillStyle(0x1c2430, 0.2); g.fillEllipse(px(gx, gy) + 3, py(gx, gy) + 4, 82, 26)
-      for (const [cx, cy, back] of [[gx - 0.78, gy, -1], [gx + 0.78, gy, 1], [gx, gy - 0.78, -1], [gx, gy + 0.78, 1]] as const) {
-        box(g, cx - 0.21, cy - 0.21, cx + 0.21, cy + 0.21, 8, 26, 0x7a5230)
-        slab(g, cx - 0.23, cy - 0.23, cx + 0.23, cy + 0.23, 27, 0x8a6540)
-        const bx = px(cx, cy); const by = py(cx, cy, 27)
+      const accent = i % 2 ? 0xa8261d : 0x0e7c6b
+      g.fillStyle(0x1c2430, 0.22); g.fillEllipse(px(gx, gy) + 3, py(gx, gy) + 5, 92, 28)
+      for (const [cx, cy, back] of [[gx - 0.72, gy, -1], [gx + 0.72, gy, 1], [gx, gy - 0.72, -1], [gx, gy + 0.72, 1]] as const) {
+        // Chair, not crate: slim seat box, bright cushion, and a
+        // see-through back (two posts + rails with gaps between).
+        box(g, cx - 0.21, cy - 0.21, cx + 0.21, cy + 0.21, 8, 24, 0x9a7448)
+        slab(g, cx - 0.25, cy - 0.25, cx + 0.25, cy + 0.25, 26, accent)
+        const bx = px(cx, cy) + (back < 0 ? -13 : 13); const by = py(cx, cy, 26)
         g.fillStyle(0x6a4a2e)
-        g.fillRect(bx + (back < 0 ? -14 : 8), by - 26, 6, 28)
-        g.fillStyle(0x8a6540); g.fillRect(bx + (back < 0 ? -14 : 8), by - 26, 6, 6)
-        g.fillRect(bx + (back < 0 ? -14 : 8), by - 14, 6, 4)
+        g.fillRect(bx - 8, by - 34, 4, 36); g.fillRect(bx + 4, by - 34, 4, 36)
+        g.fillStyle(0xf6ebd3); g.fillRect(bx - 9, by - 36, 18, 7)
+        g.fillStyle(accent); g.fillRect(bx - 8, by - 22, 16, 6)
       }
       box(g, gx - 0.16, gy - 0.16, gx + 0.16, gy + 0.16, 8, 38, 0x6a4a2e)
-      slab(g, gx - 0.56, gy - 0.56, gx + 0.56, gy + 0.56, 40, 0x9a6a42)
-      slab(g, gx - 0.56, gy - 0.56, gx + 0.56, gy + 0.56, 41.4, 0xb98a56)
+      slab(g, gx - 0.7, gy - 0.7, gx + 0.7, gy + 0.7, 38, accent)
+      slab(g, gx - 0.68, gy - 0.68, gx + 0.68, gy + 0.68, 40.5, 0xfdf6e3)
       // tablecloth runner + plates of food + drinks + sambal bowl
-      slab(g, gx - 0.56, gy - 0.18, gx + 0.56, gy + 0.18, 42.2, i % 2 ? 0xa8261d : 0x0e7c6b)
-      for (const [ox, oy, col] of [[-0.3, -0.12, 'rendang'], [0.28, 0.2, 'ayam_pop'], [0.02, -0.34, 'dendeng']] as const) {
-        g.fillStyle(0xffffff); g.fillEllipse(px(gx + ox, gy + oy), py(gx + ox, gy + oy, 44), 23, 11)
-        g.fillStyle(MENU_COLORS[col] ?? 0x8a3b1e); g.fillEllipse(px(gx + ox, gy + oy), py(gx + ox, gy + oy, 46), 16, 8)
+      slab(g, gx - 0.68, gy - 0.17, gx + 0.68, gy + 0.17, 41.3, accent)
+      for (const [ox, oy, col] of [[-0.32, -0.14, 'rendang'], [0.3, 0.22, 'ayam_pop'], [0.02, -0.38, 'dendeng']] as const) {
+        g.fillStyle(0xffffff); g.fillEllipse(px(gx + ox, gy + oy), py(gx + ox, gy + oy, 43.5), 26, 12)
+        g.fillStyle(MENU_COLORS[col] ?? 0x8a3b1e); g.fillEllipse(px(gx + ox, gy + oy), py(gx + ox, gy + oy, 45.5), 18, 9)
       }
-      g.fillStyle(0xf2c14e); g.fillRect(px(gx + 0.38, gy - 0.26) - 3, py(gx + 0.38, gy - 0.26, 56), 6, 13)
-      g.fillStyle(0xb5762e); g.fillRect(px(gx - 0.42, gy + 0.32) - 3, py(gx - 0.42, gy + 0.32, 56), 6, 13)
-      g.fillStyle(0xa8261d); g.fillEllipse(px(gx, gy + 0.05), py(gx, gy + 0.05, 47), 13, 7)
+      g.fillStyle(0xf2c14e); g.fillRect(px(gx + 0.42, gy - 0.28) - 3, py(gx + 0.42, gy - 0.28, 56), 6, 13)
+      g.fillStyle(0xb5762e); g.fillRect(px(gx - 0.46, gy + 0.34) - 3, py(gx - 0.46, gy + 0.34, 56), 6, 13)
+      g.fillStyle(0xa8261d); g.fillEllipse(px(gx, gy + 0.05), py(gx, gy + 0.05, 46.5), 14, 7.5)
     })
+    // Pendant lamps over the dining rug: eye lands on the zone even
+    // before the furniture resolves. Shades sit above diner heads.
+    for (const [lx, col] of [[5.9, 0xa8261d], [6.6, 0x0e7c6b], [7.3, 0xa8261d]] as const) {
+      const x = px(lx, 3.15); const y = py(lx, 3.15, 118)
+      g.lineStyle(2, 0x231a16); g.lineBetween(x, y, x, y + 20)
+      g.fillStyle(col); g.fillTriangle(x - 13, y + 32, x + 13, y + 32, x, y + 18)
+      g.fillStyle(0xffe9a8); g.fillEllipse(x, y + 33, 18, 6)
+    }
   }
 
   private drawEtalase(g: Phaser.GameObjects.Graphics, batches: { menu: DishId; portions: number }[]): void {
@@ -1305,13 +1332,18 @@ export class WarungScene extends Phaser.Scene {
       if (labelPhaseChanged && this.fadeStartAt) sign.setAlpha(this.fadeProgress())
       this.labels?.add(sign)
     }
-    this.label(px(4.9, 4.95), py(4.9, 4.95, 106), 'ETALASE', '#4F7A35', '#F6EBD3', '11px')
+    // Zone labels are small signage ON the furniture fronts, not
+    // floating pills over it: the old ETALASE/KASIR spots covered the
+    // etalase glass, queue badges and the east meja makan + diners.
+    this.label(px(4.55, 4.9), py(4.55, 4.9, 18), 'ETALASE', '#4F7A35', '#F6EBD3', '10px')
     // DAPUR sits below-left of the sign board (old spot at world
     // 528,33 landed right on it); this clears board, badges and toast.
-    this.label(470, 74, 'DAPUR', '#B85C2E', '#F6EBD3', '11px')
-    this.label(px(7.25, 4.5), py(7.25, 4.5, 94), 'KASIR', '#2E5F7A', '#F6EBD3', '11px')
+    this.label(470, 74, 'DAPUR', '#B85C2E', '#F6EBD3', '10px')
+    this.label(px(7.3, 4.9), py(7.3, 4.9, 26), 'KASIR', '#2E5F7A', '#F6EBD3', '10px')
     if (phase === 'belanja') this.label(px(0.2, 5.1), py(0.2, 5.1, 110), 'PASAR PAGI', '#4F7A35', '#F6EBD3', '14px')
-    this.label(px(6.3, 2.95), py(6.3, 2.95, 104), phase === 'malam' ? 'MEJA KELUARGA' : 'MEJA MAKAN', '#7A4F9E', '#F6EBD3', '11px')
+    // On the eave face west of the tables, above the diners' heads;
+    // same name day and night.
+    this.label(px(5.6, 2.6), py(5.6, 2.6, 96), 'MEJA MAKAN', '#7A4F9E', '#F6EBD3', '10px')
     // ANTRE sign sits left of the queue start, arrow pointing right at
     // customer 1: overhead badges run diagonally through world
     // x~415-539, y~113-182 (positions 1-5), so the old spot above the
@@ -1324,8 +1356,7 @@ export class WarungScene extends Phaser.Scene {
       const [gx, gy] = this.queuePos(i)
       const x = px(gx, gy); const y = py(gx, gy)
       // Queue number overhead, above the patience bar (y-70..-62):
-      // badge bottom at y-76 keeps a clear gap from the bar; x-4 keeps
-      // badge 1 off the ETALASE label's left edge.
+      // badge bottom at y-76 keeps a clear gap from the bar.
       this.label(x - 4, y - 86, `${i + 1}`, '#E5A823', '#231A16', '13px')
       const zone = this.add.zone(x, y - 30, 76, 106).setInteractive({ useHandCursor: true })
       zone.on('pointerup', () => { if (!this.dragged) useGameStore.getState().serve(String(customer.id)) })
