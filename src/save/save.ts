@@ -27,9 +27,9 @@ export function parseSave(text: string): { state?: TycoonState; error?: string }
     obj['schemaVersion'] = 4
     obj['menu'] = defaultMenu(priceLevel)
     const daily = (obj['daily'] ?? {}) as Record<string, unknown>
-    obj['daily'] = { cooked: 0, demandPortions: 0, soldPortions: 0, ...daily }
+    obj['daily'] = { accepted: 0, collected: 0, jobs: 0, ads: 0, cooked: 0, demandPortions: 0, soldPortions: 0, ...daily }
     const stats = (obj['stats'] ?? {}) as Record<string, unknown>
-    obj['stats'] = { portionsSold: 0, dishesUnlocked: 2, ...stats }
+    obj['stats'] = { accepted: 0, collectedTotal: 0, monthsClosed: 0, jobsDone: 0, portionsSold: 0, dishesUnlocked: 2, ...stats }
   }
   if (version === 3) {
     // Migrasi v3 -> v4 (bangunan sebelah bisa dibeli): tetangga mulai
