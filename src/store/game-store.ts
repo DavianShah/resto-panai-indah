@@ -1,6 +1,6 @@
 import { create } from 'zustand'
 import * as T from '../core/tycoon'
-import type { AdId, BranchId, DishId, ExpansionId, FacilityId, GoodId, SidePlotId, StaffId } from '../data/balance'
+import { TYCOON, type AdId, type BranchId, type DishId, type ExpansionId, type FacilityId, type GoodId, type SidePlotId, type StaffId } from '../data/balance'
 import { browserStorage, loadGame, loadSettings, parseSave, saveGame, saveSettings, serializeSave } from '../save/save'
 import type { Settings } from '../data/schema'
 import { playSfx } from '../ui/audio'
@@ -17,6 +17,7 @@ interface Store {
   settings: Settings
   hasSave: boolean
   saveWarning: boolean
+  savedAt: number
   setPanel: (p: Panel) => void
   setSpeed: (s: 1 | 3 | 10) => void
   setPaused: (p: boolean) => void
@@ -26,6 +27,7 @@ interface Store {
   continueGame: () => void
   autoContinue: () => void
   tickReal: (seconds: number) => void
+  flushSave: () => void
   accept: (id: number) => void; reject: (id: number) => void; collect: () => void
   buyAd: (id: AdId) => void; build: (id: ExpansionId) => void; buyBranch: (id: BranchId) => void; buySidePlot: (id: SidePlotId) => void; buyFacility: (id: FacilityId) => void
   toggleStaff: (id: StaffId) => void; restock: (id: GoodId) => void; toggleKeeper: () => void
@@ -55,7 +57,8 @@ const alertKey = (a: T.StockAlert) => `${a.dish}:${a.kind}:${a.level}`
 export const useGameStore = create<Store>((set, get) => {
   const persist = (game: T.TycoonState) => {
     const st = browserStorage(); if (!st) { set({ saveWarning: true }); return }
-    if (!saveGame(st, game)) set({ saveWarning: true })
+    if (saveGame(st, game)) set({ saveWarning: false, savedAt: Date.now() })
+    else set({ saveWarning: true })
   }
   const checkStockAlerts = (g: T.TycoonState, force = false) => {
     const alerts = T.stockAlerts(g)
@@ -77,7 +80,7 @@ export const useGameStore = create<Store>((set, get) => {
   const act = (fn: (g: T.TycoonState) => T.TResult) => () => { const g = get().game; if (g) apply(fn(g)) }
   return {
     screen: 'title', game: null, panel: 'none', toasts: [], paused: false, speed: 1,
-    minigame: null, settings: loadSettings(browserStorage()), hasSave: false, saveWarning: false,
+    minigame: null, settings: loadSettings(browserStorage()), hasSave: false, saveWarning: false, savedAt: 0,
     minigameMenu: null, cookDishId: null,
     setPanel: (panel) => set({ panel }),
     setSpeed: (speed) => set({ speed }),
@@ -91,7 +94,17 @@ export const useGameStore = create<Store>((set, get) => {
       if (!r.state) { get().toast(r.error ?? 'Tidak ada save.'); return }
       let g = r.state
       const savedAt = Date.parse(g.savedAt)
-      if (!Number.isNaN(savedAt)) { const off = T.applyOffline(g, (Date.now() - savedAt) / 1000); g = off.state; for (const e of off.events.slice(0, 3)) setTimeout(() => get().toast(e), 300) }
+      if (!Number.isNaN(savedAt)) {
+        const awaySec = Math.max(0, (Date.now() - savedAt) / 1000)
+        // Away time is already paid at the offline rate by
+        // applyOffline; anything beyond its cap is simply lost, same
+        // as before.
+        const off = T.applyOffline(g, awaySec)
+        g = off.state
+        // applyOffline is silent for gaps under two minutes (no event),
+        // so only announce when it actually credited something.
+        if (off.events.length) for (const e of off.events.slice(0, 3)) setTimeout(() => get().toast(e), 300)
+      }
       // login calendar
       const today = new Date().toISOString().slice(0, 10)
       if (!g.loginDays.includes(today)) g = { ...g, loginDays: [...g.loginDays, today] }
@@ -110,12 +123,27 @@ export const useGameStore = create<Store>((set, get) => {
     tickReal: (seconds) => {
       const { game, paused, speed, screen } = get()
       if (!game || paused || screen !== 'game' || game.closingPending) return
-      const r = T.tick(game, seconds * 24 * speed)
-      set({ game: r.state })
-      checkStockAlerts(r.state)
-      for (const e of r.events.slice(0, 2)) get().toast(e)
-      if (++saveCounter % 10 === 0) persist(r.state)
+      // Background tab / closed window: time still passes but the
+      // earning rate is the offline rate (half), same as a reload
+      // after being away. Foreground keeps the full rate.
+      const hidden = typeof document !== 'undefined' && document.visibilityState === 'hidden'
+      // Slice long gaps instead of dropping them: a throttled timer
+      // that fires once a minute still credits the whole minute, and
+      // per-slice work stays bounded.
+      let left = seconds * (hidden ? TYCOON.offlineRate : 1)
+      let state = game
+      while (left > 0.001) {
+        const slice = Math.min(left, 5)
+        left -= slice
+        const r = T.tick(state, slice * 24 * speed)
+        state = r.state
+        for (const e of r.events.slice(0, 2)) get().toast(e)
+      }
+      set({ game: state })
+      checkStockAlerts(state)
+      if (++saveCounter % 10 === 0) persist(state)
     },
+    flushSave: () => { const g = get().game; if (g) persist(g) },
     accept: (id) => act((g) => T.acceptCandidate(g, id))(),
     reject: (id) => act((g) => T.rejectCandidate(g, id))(),
     collect: act((g) => T.collectCash(g)),
@@ -136,7 +164,13 @@ export const useGameStore = create<Store>((set, get) => {
       if (g.menu[id].bahan < 5) { get().toast('Bahan habis. Beli bahan dulu.'); return }
       set({ minigame: 'cook', minigameMenu: null, cookDishId: id, panel: 'none' })
     },
-    startJob: (kind) => { const g = get().game; if (!g) return; if (g.energy <= 0) { get().toast('Energi habis, tunggu besok.'); return } set({ minigame: kind, minigameMenu: 'rendang', cookDishId: null, panel: 'none' }) },
+    // Only the marker job uses the canvas overlay; the sort job is a
+    // React modal and must not also show the marker minigame on top.
+    startJob: (kind) => {
+      const g = get().game; if (!g) return
+      if (g.energy <= 0) { get().toast('Energi habis, tunggu besok.'); return }
+      set({ minigame: kind, minigameMenu: kind === 'marker' ? 'rendang' : null, cookDishId: null, panel: 'none' })
+    },
     finishJob: (score) => {
       const dish = get().cookDishId
       set({ minigame: null, minigameMenu: null, cookDishId: null, panel: dish ? 'dishes' : get().panel })
