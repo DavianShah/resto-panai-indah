@@ -1,8 +1,11 @@
 import { useEffect, useRef } from 'react'
-import Phaser from 'phaser'
-import { WarungScene } from './warung-scene'
 
 /**
+ * The Phaser scene is loaded lazily (dynamic import) so the ~1.2 MB
+ * Phaser bundle ships as its own chunk and does not block first paint
+ * of the React UI. The effect's cleanup flag cancels a pending load if
+ * the component unmounts before the chunk arrives.
+ *
  * Full-viewport canvas, no letterbox. The game size is the host's CSS
  * size multiplied by a capped devicePixelRatio (backing store =
  * CSS x DPR, so edges/text render crisp instead of nearest-neighbour
@@ -27,53 +30,71 @@ export function GameCanvas() {
     const el = host.current
     const cssW = Math.max(1, el.clientWidth || window.innerWidth)
     const cssH = Math.max(1, el.clientHeight || window.innerHeight)
-    const dpr = renderDpr(cssW, cssH)
-    const game = new Phaser.Game({
-      type: Phaser.AUTO,
-      parent: el,
-      width: Math.round(cssW * dpr),
-      height: Math.round(cssH * dpr),
-      antialias: true,
-      pixelArt: false,
-      roundPixels: false,
-      backgroundColor: '#a8d4e8',
-      powerPreference: 'high-performance',
-      scale: { mode: Phaser.Scale.NONE, zoom: 1 / dpr },
-      scene: [WarungScene],
-      banner: false,
-    })
-    let lastW = cssW
-    let lastH = cssH
-    const applySize = (w: number, h: number) => {
-      if (w < 1 || h < 1 || (Math.abs(w - lastW) < 1 && Math.abs(h - lastH) < 1)) return
-      lastW = w
-      lastH = h
-      const nextDpr = renderDpr(w, h)
-      // Set zoom directly (not setZoom) so resize() below is the single
-      // RESIZE event, already carrying the new DPR for the scene.
-      game.scale.zoom = 1 / nextDpr
-      game.scale.resize(Math.round(w * nextDpr), Math.round(h * nextDpr))
-    }
-    const observer = new ResizeObserver((entries) => {
-      const rect = entries[0]?.contentRect
-      if (rect) applySize(rect.width, rect.height)
-    })
-    observer.observe(el)
-    const onWindowResize = () => applySize(el.clientWidth, el.clientHeight)
-    window.addEventListener('resize', onWindowResize)
-    window.addEventListener('orientationchange', onWindowResize)
-    const onDprStep = (e: Event) => {
-      dprStep = (e as CustomEvent<number>).detail
-      lastW = 0; lastH = 0 // force re-apply at the new cap
-      applySize(el.clientWidth, el.clientHeight)
-    }
-    window.addEventListener('resto-dpr', onDprStep)
+    let disposed = false
+    // Structural type for the bits we touch after the lazy import.
+    let game: { scale: { zoom: number; resize(w: number, h: number): unknown }; destroy(removeCanvas: boolean): void } | null = null
+    let teardown: (() => void) | null = null
+
+    void (async () => {
+      const [{ default: Phaser }, { WarungScene }] = await Promise.all([
+        import('phaser'),
+        import('./warung-scene'),
+      ])
+      if (disposed) return
+      const dpr = renderDpr(cssW, cssH)
+      game = new Phaser.Game({
+        type: Phaser.AUTO,
+        parent: el,
+        width: Math.round(cssW * dpr),
+        height: Math.round(cssH * dpr),
+        antialias: true,
+        pixelArt: false,
+        roundPixels: false,
+        backgroundColor: '#a8d4e8',
+        powerPreference: 'high-performance',
+        scale: { mode: Phaser.Scale.NONE, zoom: 1 / dpr },
+        scene: [WarungScene],
+        banner: false,
+      })
+      let lastW = cssW
+      let lastH = cssH
+      const applySize = (w: number, h: number) => {
+        if (w < 1 || h < 1 || (Math.abs(w - lastW) < 1 && Math.abs(h - lastH) < 1)) return
+        lastW = w
+        lastH = h
+        const nextDpr = renderDpr(w, h)
+        // Set zoom directly (not setZoom) so resize() below is the single
+        // RESIZE event, already carrying the new DPR for the scene.
+        game!.scale.zoom = 1 / nextDpr
+        game!.scale.resize(Math.round(w * nextDpr), Math.round(h * nextDpr))
+      }
+      const observer = new ResizeObserver((entries) => {
+        const rect = entries[0]?.contentRect
+        if (rect) applySize(rect.width, rect.height)
+      })
+      observer.observe(el)
+      const onWindowResize = () => applySize(el.clientWidth, el.clientHeight)
+      window.addEventListener('resize', onWindowResize)
+      window.addEventListener('orientationchange', onWindowResize)
+      const onDprStep = (e: Event) => {
+        dprStep = (e as CustomEvent<number>).detail
+        lastW = 0; lastH = 0 // force re-apply at the new cap
+        applySize(el.clientWidth, el.clientHeight)
+      }
+      window.addEventListener('resto-dpr', onDprStep)
+      teardown = () => {
+        observer.disconnect()
+        window.removeEventListener('resize', onWindowResize)
+        window.removeEventListener('orientationchange', onWindowResize)
+        window.removeEventListener('resto-dpr', onDprStep)
+        game?.destroy(true)
+        game = null
+      }
+    })()
+
     return () => {
-      observer.disconnect()
-      window.removeEventListener('resize', onWindowResize)
-      window.removeEventListener('orientationchange', onWindowResize)
-      window.removeEventListener('resto-dpr', onDprStep)
-      game.destroy(true)
+      disposed = true
+      teardown?.()
     }
   }, [])
   return (
