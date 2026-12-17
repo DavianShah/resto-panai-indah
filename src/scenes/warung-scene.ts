@@ -14,7 +14,7 @@ import { drawCity, drawForegroundOccluders, SIDE_PLOT_BOUNDS, SIDE_TABLES, WORLD
 import { drawSkylineTile, skylineLayout, type SkylineLayout } from './skyline'
 import { BRANCH_PLOTS } from './branch-art'
 import { drawGonjongRoof } from './building-art'
-import { darknessAt, warmthAt } from './daylight'
+import { darknessAt, warmthAt, minutesToBoundary } from './daylight'
 
 const MENU_COLORS: Record<string, number> = Object.fromEntries(
   Object.entries(TYCOON.menu.dishes).map(([id, d]) => [id, d.color]),
@@ -39,6 +39,12 @@ interface ChunkJob { key: string; layer: 'city' | 'mid' | 'front' | 'east'; dept
 /** Smooth day/night: baked layers crossfade over this long instead
  * of popping at the phase boundary (Tanaka: switching was rough). */
 const PHASE_FADE_MS = 3800
+// The phase change is a hard switch of baked layers (resto, chunks, sky),
+// so the crossfade is stretched over the time the light was already
+// changing: up to this much longer near a boundary, so it reads as dusk
+// rather than a flicker. Clamped so a jump straight past a boundary still
+// fades in a reasonable time.
+const PHASE_FADE_MAX_MS = 12000
 const smooth = (x: number) => { const t = Phaser.Math.Clamp(x, 0, 1); return t * t * (3 - 2 * t) }
 // Dining tables sit in the open east/front cutaway on one rug, clear
 // of the kulkas pillar (gx 4.35-4.8), etalase glass (gy>=4.15) and
@@ -88,6 +94,7 @@ export class WarungScene extends Phaser.Scene {
   private fadingImgs: { obj: Phaser.GameObjects.Image | Phaser.GameObjects.TileSprite; key: string; kind: 'sky' | 'tile' | 'chunk' | 'resto' | 'sign'; layout?: SkylineLayout }[] = []
   private fadingTexts: Phaser.GameObjects.Text[] = []
   private fadeStartAt = 0
+  private fadeMs = PHASE_FADE_MS
   private gradeGfx: Phaser.GameObjects.Graphics | null = null
   private darkness = 0
   private warmth = 0
@@ -707,6 +714,12 @@ export class WarungScene extends Phaser.Scene {
     if (skyPhase !== this.skyPhase) {
       // Phase boundary: crossfade every baked layer (sky, skyline,
       // city chunks, resto, sign) instead of popping.
+      // Longer crossfade when the boundary was already approaching: the
+      // darkness ramp has been visibly changing for a while, so a 3.8s
+      // cut at the boundary is what reads as flicker.
+      const mins = minutesToBoundary(minute)
+      const stretch = Math.min(1, Math.max(0, (240 - mins) / 240))
+      this.fadeMs = PHASE_FADE_MS + (PHASE_FADE_MAX_MS - PHASE_FADE_MS) * stretch
       this.fadeStartAt = performance.now()
       this.bakeSky(phase, true)
     } else if (this.skyDirtyAt && performance.now() >= this.skyDirtyAt) {
@@ -762,7 +775,7 @@ export class WarungScene extends Phaser.Scene {
   /** Crossfade progress 0..1 (1 = no fade running). */
   private fadeProgress(): number {
     if (!this.fadeStartAt) return 1
-    return smooth((performance.now() - this.fadeStartAt) / PHASE_FADE_MS)
+    return smooth((performance.now() - this.fadeStartAt) / this.fadeMs)
   }
 
   private updateFade(): void {

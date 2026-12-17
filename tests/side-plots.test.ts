@@ -1,6 +1,6 @@
 import * as T from '../src/core/tycoon'
 import { parseSave, serializeSave } from '../src/save/save'
-import { darknessAt, warmthAt } from '../src/scenes/daylight'
+import { darknessAt, warmthAt, minutesToBoundary } from '../src/scenes/daylight'
 
 describe('side plots (bangunan sebelah)', () => {
   it('gates by level and cash, rejects double buy', () => {
@@ -91,5 +91,20 @@ describe('daylight curve', () => {
     expect(warmthAt(390)).toBe(1)
     expect(warmthAt(1110)).toBe(1)
     expect(warmthAt(720)).toBe(0)
+  })
+  it('warmth fades in without a corner', () => {
+    // A linear bell has a slope jump at 0; smoothstep must not.
+    const slope = (m: number) => Math.abs(warmthAt(m + 1) - warmthAt(m))
+    expect(slope(1110 - 150)).toBeLessThan(0.005) // was a hard corner: ~0.0067 jump
+    expect(slope(1110 - 120)).toBeGreaterThan(0.005)
+    expect(warmthAt(1110 - 75)).toBeCloseTo(0.5, 1)
+  })
+  it('counts game minutes to the next phase boundary', () => {
+    expect(minutesToBoundary(0)).toBe(360)
+    expect(minutesToBoundary(350)).toBe(10)
+    expect(minutesToBoundary(600)).toBe(0) // exactly on a boundary
+    expect(minutesToBoundary(601)).toBe(659) // next is 1260
+    expect(minutesToBoundary(1250)).toBe(10)
+    expect(minutesToBoundary(1439)).toBe(361) // wraps to 360 next day
   })
 })
