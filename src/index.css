@@ -103,6 +103,12 @@ svg.icon { width: 21px; height: 21px; flex: none; }
 .pill-stats::-webkit-scrollbar { display: none; }
 .pill-stats > span { display: flex; flex-direction: column; line-height: 1.2; font-weight: 700; }
 .pill-stats > span small { font-size: 10px; font-weight: 700; text-transform: uppercase; letter-spacing: .07em; color: var(--ink-3); }
+/* The clock is the only stat that changes every tick: give it weight and
+   a phase word so the time of day is readable at a glance. */
+.pill-stats > span.clock { flex-direction: row; align-items: baseline; gap: 6px; }
+.pill-stats > span.clock b { font-size: 15px; color: var(--ink); font-variant-numeric: tabular-nums; }
+.pill-stats > span.clock i { font-style: normal; font-size: 10px; font-weight: 700; text-transform: uppercase; letter-spacing: .07em; color: var(--ink-3); }
+.pill-stats > span.clock small { order: -1; }
 .gold { color: var(--accent-dark); } .debt { color: var(--danger); }
 .tips-pill {
   position: absolute; top: 84px; left: 50%; transform: translateX(-50%); z-index: 19;

@@ -13,6 +13,9 @@ export const rp = (n: number) => 'Rp' + Math.round(n).toLocaleString('id-ID')
 export const rpShort = (n: number) => n >= 1e9 ? `Rp${(n/1e9).toFixed(2).replace('.',',')}M` : n >= 1e6 ? `Rp${(n/1e6).toFixed(1).replace('.',',')}jt` : n >= 1e3 ? `Rp${Math.round(n/1e3)}rb` : rp(n)
 const SORT_SET: FoodArtName[] = ['onion','chili','fish','tomato','egg','cabbage','meat','garlic']
 const clock = (m: number) => `${String(Math.floor(m/60)).padStart(2,'0')}.${String(Math.floor(m%60)).padStart(2,'0')}`
+// Phase names match warung-scene phaseOf: belanja 06.00-10.00, masak
+// 10.00-17.00, jualan 17.00-21.00, malam 21.00-06.00.
+const dayPart = (m: number) => m < 360 ? 'malam' : m < 600 ? 'pagi' : m < 1020 ? 'siang' : m < 1260 ? 'sore' : 'malam'
 
 function Title() {
   const [name, setName] = useState('')
@@ -57,7 +60,7 @@ function Hud() {
       <div className="brand-pill"><b>RESTO PANAI INDAH</b><small>Lv {g.level} · {g.name}</small>
         <span className="xp-bar"><div style={{width:`${xpPct}%`}}/></span></div>
       <div className="pill-stats">
-        <span><small>Bulan {g.month} · Hari {g.totalDays + 1}</small>{clock(g.minute)}</span>
+        <span className="clock"><small>Bulan {g.month} · Hari {g.totalDays + 1}</small><b>{clock(g.minute)}</b><i>{dayPart(g.minute)}</i></span>
         <span><small>Reputasi</small>{Math.round(g.reputation)}</span>
         <span className="gold"><small>Kas</small>{rpShort(g.cash)}</span>
         <span><small>Kekayaan</small>{rpShort(wealth(g))}</span>
