@@ -19,8 +19,17 @@ import { darknessAt, warmthAt } from './daylight'
 const MENU_COLORS: Record<string, number> = Object.fromEntries(
   Object.entries(TYCOON.menu.dishes).map(([id, d]) => [id, d.color]),
 )
-/** City chunk edge in world units; baked supersampled (see chunkSS). */
-const CHUNK = 640
+/**
+ * City chunk edge in world units; baked supersampled (see chunkSS).
+ * Measured: a 640 chunk is 20x20 grid cells and emits 190k-370k draw
+ * commands, ~150-250ms of WebGL in one unbreakable bake. Cost scales
+ * with area, so 320 quarters the hitch and quadruples the chunk count.
+ */
+const CHUNK = 320
+// Bake margin around the view, in world units. Every needed chunk is
+// queued for baking, so a big margin means dozens of pending jobs (and
+// seconds of frame hitches) right after any pan. One chunk of slack is
+// enough to hide baking latency.
 const CHUNK_MARGIN = 160
 /** Static resto bake bounds (world): building, sign, pasar stalls, crates. */
 const RESTO_BOUNDS = { x: 240, y: -84, w: 530, h: 430 }
@@ -909,12 +918,15 @@ export class WarungScene extends Phaser.Scene {
       this.pendingJobs = pending
       this.pendingIdx = 0
     }
-    // Time-sliced baking: ~8ms of bake work per frame (usually 1-2
-    // chunks while panning; more when bakes are cheap, e.g. filling
-    // the city-wide view), never a fixed count of heavy chunks.
+    // Time-sliced baking: at most ~8ms of bake work per frame. A single
+    // chunk can cost 500ms-2s (it re-draws the whole city into a
+    // supersampled texture), and a bake cannot be cut in half once it
+    // starts, so the loop must start at most ONE chunk per frame; the
+    // 8ms budget then only decides whether there is room for anything
+    // else. Starting six per frame was what made panning stutter.
     const frameStart = performance.now()
     let baked = 0
-    while (this.pendingIdx < this.pendingJobs.length && baked < 6) {
+    while (this.pendingIdx < this.pendingJobs.length && baked < 1) {
       const job = this.pendingJobs[this.pendingIdx++]!
       if (this.chunks.has(job.key)) continue
       this.bakeChunk(job, phase)

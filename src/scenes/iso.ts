@@ -43,8 +43,18 @@ export function wallY(g: Phaser.GameObjects.Graphics, y0: number, y1: number, gx
   poly(g, [[px(gx, y0), py(gx, y0, z1)], [px(gx, y1), py(gx, y1, z1)], [px(gx, y1), py(gx, y1, z0)], [px(gx, y0), py(gx, y0, z0)]], color)
 }
 
-export function tree(g: Phaser.GameObjects.Graphics, gx: number, gy: number, s = 1): void {
+export function tree(g: Phaser.GameObjects.Graphics, gx: number, gy: number, s = 1, lod = 1): void {
   const x = px(gx, gy); const y = py(gx, gy)
+  if (lod === 0) {
+    // Low-detail tier (city-wide zoom): the 38 leaf blobs are well under
+    // one screen pixel there, so they cost ~50 draw commands each to
+    // render nothing. Shadow, trunk and two canopy masses read the same.
+    g.fillStyle(0x231a16, 0.18); g.fillEllipse(x, y + 2, 30 * s, 10 * s)
+    poly(g, [[x - 3.2 * s, y], [x + 3.2 * s, y], [x + 1.8 * s, y - 27 * s], [x - 1.8 * s, y - 27 * s]], 0x6a4526)
+    g.fillStyle(0x3f7034); g.fillEllipse(x - 1 * s, y - 42 * s, 44 * s, 32 * s)
+    g.fillStyle(0x5da244); g.fillEllipse(x - 6 * s, y - 48 * s, 26 * s, 17 * s)
+    return
+  }
   g.fillStyle(0x231a16, 0.18); g.fillEllipse(x, y + 2, 30 * s, 10 * s)
   // tapered trunk + two branch strokes into the canopy
   poly(g, [[x - 3.2 * s, y], [x + 3.2 * s, y], [x + 1.8 * s, y - 27 * s], [x - 1.8 * s, y - 27 * s]], 0x6a4526)

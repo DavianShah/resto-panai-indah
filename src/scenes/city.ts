@@ -457,29 +457,31 @@ function drawPasar(g: Phaser.GameObjects.Graphics, ox: number, oy: number, cols:
 
 // ---- Indonesian street props -------------------------------------------
 
-function palm(g: Phaser.GameObjects.Graphics, gx: number, gy: number, s = 1, tint = 1): void {
+function palm(g: Phaser.GameObjects.Graphics, gx: number, gy: number, s = 1, tint = 1, lod = 1): void {
   const x = px(gx, gy); const y = py(gx, gy)
   g.fillStyle(0x231a16, 0.18); g.fillEllipse(x + 8 * s, y + 2, 34 * s, 10 * s)
   g.lineStyle(5 * s, shade(0x8a6a42, tint))
   g.beginPath(); g.moveTo(x, y)
   g.lineTo(x + 4 * s, y - 34 * s); g.lineTo(x + 10 * s, y - 64 * s); g.strokePath()
   const tx = x + 10 * s; const ty = y - 64 * s
-  for (let i = 0; i < 7; i++) {
+  // Low-detail tier: fronds are a few pixels wide at city zoom, so half
+  // of them (and the coconut cluster) are invisible anyway.
+  for (let i = 0; i < (lod === 0 ? 3 : 7); i++) {
     const a = (i / 7) * Math.PI * 2 + 0.4
     const ex = tx + Math.cos(a) * 30 * s; const ey = ty + Math.sin(a) * 11 * s - 6 * s
     g.lineStyle(3.4 * s, shade(i % 2 ? 0x3f8a3e : 0x4f9a44, tint))
     g.beginPath(); g.moveTo(tx, ty)
     g.lineTo((tx + ex) / 2, Math.min(ty, ey) - 9 * s); g.lineTo(ex, ey + 7 * s); g.strokePath()
   }
-  g.fillStyle(shade(0x6a8a2e, tint)); g.fillCircle(tx - 4 * s, ty + 4 * s, 4.4 * s); g.fillCircle(tx + 4 * s, ty + 5 * s, 4 * s)
+  if (lod !== 0) { g.fillStyle(shade(0x6a8a2e, tint)); g.fillCircle(tx - 4 * s, ty + 4 * s, 4.4 * s); g.fillCircle(tx + 4 * s, ty + 5 * s, 4 * s) }
 }
 
-function banana(g: Phaser.GameObjects.Graphics, gx: number, gy: number, s = 1, tint = 1): void {
+function banana(g: Phaser.GameObjects.Graphics, gx: number, gy: number, s = 1, tint = 1, lod = 1): void {
   const x = px(gx, gy); const y = py(gx, gy)
   g.fillStyle(0x231a16, 0.16); g.fillEllipse(x, y + 2, 28 * s, 9 * s)
   poly(g, [[x - 3.4 * s, y], [x + 3.4 * s, y], [x + 2 * s, y - 30 * s], [x - 2 * s, y - 30 * s]], shade(0x7ab86a, tint))
-  for (let i = 0; i < 6; i++) {
-    const a = -Math.PI * 0.92 + (i / 5) * Math.PI * 0.95
+  for (let i = 0; i < (lod === 0 ? 3 : 6); i++) {
+    const a = -Math.PI * 0.92 + (i / (lod === 0 ? 2 : 5)) * Math.PI * 0.95
     const ex = x + Math.cos(a) * 30 * s; const ey = y - 30 * s + Math.sin(a) * 20 * s
     poly(g, [[x, y - 32 * s], [ex, ey], [x + Math.cos(a) * 12 * s, y - 24 * s + Math.sin(a) * 8 * s]],
       shade(i % 2 ? 0x5da244 : 0x6fb84e, tint))
@@ -863,6 +865,14 @@ function drawScaffold(g: Phaser.GameObjects.Graphics, b: BSpec, night: boolean):
   box(g, b.x1 - 1.0, b.y1 + 0.45, b.x1 - 0.25, b.y1 + 0.9, 0, 18, shade(0xb08954, t))
 }
 
+/**
+ * Draws the whole city clipped to `bounds`.
+ *
+ * Cost note (measured): almost all draw commands come from street trees.
+ * Keep per-tree command counts low on the low-detail tier, and keep every
+ * bounds margin close to the real extent of what is drawn, otherwise each
+ * chunk re-emits its neighbours' art and shrinking chunks stops helping.
+ */
 export function drawCity(g: Phaser.GameObjects.Graphics, phase: 'day' | 'dawn' | 'night', bounds?: Bounds, branches?: BranchStatusMap, sidePlots?: SidePlotStatusMap, detail = true): CityLabel[] {
   const night = phase === 'night'
   const rand = rng(20261216)
@@ -1183,7 +1193,12 @@ export function drawCity(g: Phaser.GameObjects.Graphics, phase: 'day' | 'dawn' |
     g.fillStyle(0xf6ebd3); g.fillRect(x - 18, y - 96, 36, 6); g.fillRect(x - 12, y - 86, 24, 5)
   })
   props.sort((a, b) => a.y - b.y)
-  for (const p of props) if (inBounds(bounds, p.x, p.y, 340)) p.draw()
+  // Margin was 340 world units: a 320-unit chunk drew props from up to
+  // a chunk away, so every chunk re-emitted its neighbours' trees and
+  // the cost barely fell when chunks got smaller. Prop art is at most
+  // ~120 units tall, so a small margin covers what can actually reach
+  // into this chunk.
+  for (const p of props) if (inBounds(bounds, p.x, p.y, 140)) p.draw()
   // trees: tropical mix, avoid roads/river/buildings/resto
   const treeSpots: [number, number, number][] = []
   for (let i = 0; i < 900; i++) {
@@ -1207,9 +1222,10 @@ export function drawCity(g: Phaser.GameObjects.Graphics, phase: 'day' | 'dawn' |
   treeSpots.sort((a, b) => (a[0] + a[1]) - (b[0] + b[1]))
   for (const [gx, gy, kind] of treeSpots) {
     if (!inBounds(bounds, px(gx, gy), py(gx, gy), 130)) continue
-    if (kind < 0.34) palm(g, gx, gy, 0.9 + kind)
-    else if (kind < 0.52) banana(g, gx, gy, 0.95)
-    else tree(g, gx, gy, 0.85 + kind * 0.45)
+    const lod = detail ? 1 : 0
+    if (kind < 0.34) palm(g, gx, gy, 0.9 + kind, 1, lod)
+    else if (kind < 0.52) banana(g, gx, gy, 0.95, 1, lod)
+    else tree(g, gx, gy, 0.85 + kind * 0.45, lod)
   }
   // flanking street trees on the sidewalk in front of the gang mouths,
   // clear of the resto platform/roof corners (were 1.3,5.1 / 8.85,4.85,
@@ -1245,7 +1261,9 @@ export function drawCity(g: Phaser.GameObjects.Graphics, phase: 'day' | 'dawn' |
     let prev: [number, number] | null = null
     for (const [gx, gy] of points) {
       const x = px(gx, gy); const y = py(gx, gy)
-      if (inBounds(bounds, x, y, 420)) {
+      // Poles are ~132 units tall plus cables sagging between them;
+      // 420 pulled in poles from two chunks away.
+      if (inBounds(bounds, x, y, 170)) {
         const lean = Math.sin(gx * 12.9898 + gy * 78.233) * 7 // poles lean, never perfectly vertical
         g.lineStyle(6, 0x6a5238); g.lineBetween(x, y, x + lean, y - 132)
         g.fillStyle(0x6a5238); g.fillRect(x + lean - 26, y - 128, 52, 5); g.fillRect(x + lean - 20, y - 116, 40, 4)
