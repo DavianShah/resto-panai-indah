@@ -4,6 +4,9 @@ let musicTimer: number | null = null
 let step = 0
 
 function ensureCtx(): AudioContext | null {
+  // Headless browsers, SSR and locked-down webviews have no
+  // AudioContext at all; feature-detect instead of throwing.
+  if (typeof window === 'undefined' || !('AudioContext' in window || 'webkitAudioContext' in window)) return null
   try {
     ctx ??= new AudioContext()
     if (ctx.state === 'suspended') void ctx.resume()

@@ -4,11 +4,14 @@ import { DISH_IDS, MISSIONS, SIDE_PLOT_IDS, capacity, cookBatchesLeft, menuMetri
 import { useGameStore, type Panel } from '../store/game-store'
 import { GameCanvas } from '../scenes/GameCanvas'
 import { Icon } from './icons'
+import { FoodArt, type FoodArtName } from './food-art'
+import { useModal } from './use-modal'
 import { CookGame } from './CookGames'
 import { COOK_GAMES } from '../core/cook-games'
 
 export const rp = (n: number) => 'Rp' + Math.round(n).toLocaleString('id-ID')
 export const rpShort = (n: number) => n >= 1e9 ? `Rp${(n/1e9).toFixed(2).replace('.',',')}M` : n >= 1e6 ? `Rp${(n/1e6).toFixed(1).replace('.',',')}jt` : n >= 1e3 ? `Rp${Math.round(n/1e3)}rb` : rp(n)
+const SORT_SET: FoodArtName[] = ['onion','chili','fish','tomato','egg','cabbage','meat','garlic']
 const clock = (m: number) => `${String(Math.floor(m/60)).padStart(2,'0')}.${String(Math.floor(m%60)).padStart(2,'0')}`
 
 function Title() {
@@ -54,7 +57,7 @@ function Hud() {
       <div className="brand-pill"><b>RESTO PANAI INDAH</b><small>Lv {g.level} · {g.name}</small>
         <span className="xp-bar"><div style={{width:`${xpPct}%`}}/></span></div>
       <div className="pill-stats">
-        <span><small>Bulan {g.month} · Hari {g.day}</small>{clock(g.minute)}</span>
+        <span><small>Bulan {g.month} · Hari {g.totalDays + 1}</small>{clock(g.minute)}</span>
         <span><small>Reputasi</small>{Math.round(g.reputation)}</span>
         <span className="gold"><small>Kas</small>{rpShort(g.cash)}</span>
         <span><small>Kekayaan</small>{rpShort(wealth(g))}</span>
@@ -131,14 +134,14 @@ function Dishes() {
     Dapur bisa masak <b>{batchesLeft} batch lagi</b> hari ini{g.staff.includes('juruMasak')?' · juru masak auto-masak tiap pagi':''}
     {g.facilities.includes('dapur')?' · dapur besar: batch 35 porsi':''}.</p>
     {mm.stockout && <p className="warn">Etalase kosong! Beli bahan lalu masak, pelanggan pulang kecewa.</p>}
-    {stockAlerts(g).map((a)=><p key={`${a.dish}-${a.kind}`} className="warn">⚠ {stockAlertText(a)}</p>)}
+    {stockAlerts(g).map((a)=><p key={`${a.dish}-${a.kind}`} className="warn"><Icon name="alert"/> {stockAlertText(a)}</p>)}
     <div className="dish-grid">
     {DISH_IDS.map((id)=>{
       const d = TYCOON.menu.dishes[id]; const m = g.menu[id]
       if (!m.unlocked) {
         const can = g.level>=d.unlockLevel && g.reputation>=d.unlockRep && g.cash>=d.unlockCost
         return <div key={id} className="cand-card dish-card locked">
-          <div className="dish-head"><span className="dish-emoji">{d.emoji}</span>
+          <div className="dish-head"><FoodArt name={id} className="dish-art" />
             <span className="grow"><b>{d.name}</b><br/><small>{d.desc}</small></span>
             <span className="tag">Terkunci</span></div>
           <div className="row wrap">
@@ -156,7 +159,7 @@ function Dishes() {
       const minP = Math.round(d.price*TYCOON.menu.priceMinFactor/500)*500
       const maxP = Math.round(d.price*TYCOON.menu.priceMaxFactor/500)*500
       return <div key={id} className="cand-card dish-card">
-        <div className="dish-head"><span className="dish-emoji">{d.emoji}</span>
+        <div className="dish-head"><FoodArt name={id} className="dish-art" />
           <span className="grow"><b>{d.name}</b><br/><small>{d.desc}</small></span>
           <span className="tag gold">{m.sajian>=1?`${Math.floor(m.sajian)} porsi`:'Habis'}</span></div>
         <div className="bar-row"><span>Kualitas</span>
@@ -166,7 +169,7 @@ function Dishes() {
           <span className="tag">Bahan {Math.floor(m.bahan)} porsi</span>
           <span className="tag">Modal {rp(d.bahanCost)}/porsi</span>
           <span className="tag">Margin {rp(margin)}</span>
-          <span className="tag">Populer {'★'.repeat(Math.max(1,Math.round(d.popularity*2)))}</span>
+          <span className="tag">Populer {Math.max(1,Math.round(d.popularity*2))}/2</span>
         </div>
         <div className="price-row">
           <span>Harga</span>
@@ -351,13 +354,21 @@ function MapPanel() {
 function SortGame() {
   const finish = useGameStore((s)=>s.finishJob)
   const [round, setRound] = useState(0); const [score, setScore] = useState(0); const [left, setLeft] = useState(35)
-  const items = ['🌶️','🧄','🧅','🥩','🍗','🐟','🥚','🍅','🥬']
+  // 8 of the 9 slots show the same ingredient; one shows a different
+  // one. The odd slot moves each round, so "click the different one" is
+  // actually solvable instead of being a guess between nine unique icons.
+  const base = SORT_SET[round % SORT_SET.length] ?? 'onion'
+  const oddItem = SORT_SET[(round + 3) % SORT_SET.length] ?? 'chili'
   const odd = (round*3+1)%9
   useEffect(()=>{ const t=setInterval(()=>setLeft((l)=>{ if(l<=1){ clearInterval(t); finish(score); return 0 } return l-1 }),1000); return ()=>clearInterval(t) },[finish,score])
   const pick = (i:number)=>{ const s=score+(i===odd?4:0); setScore(s); if(round>=4) finish(s); else setRound(round+1) }
-  return <div className="modal-backdrop"><div className="modal"><h2>Sortir Bahan</h2>
+  const { ref, dialogProps } = useModal<HTMLDivElement>(() => finish(score))
+  return <div className="modal-backdrop"><div className="modal" {...dialogProps} aria-labelledby="sort-title" ref={ref}><h2 id="sort-title">Sortir Bahan</h2>
     <p>Klik bahan yang berbeda! Sisa {left} detik · skor {score}</p>
-    <div className="sort-grid">{items.map((it,i)=><button key={i} onClick={()=>pick(i)}>{i===odd?'🍋':it}</button>)}</div>
+    <div className="sort-grid">{[0,1,2,3,4,5,6,7,8].map((i)=>
+      <button key={i} onClick={()=>pick(i)} aria-label={i===odd?`Bahan berbeda: ${oddItem}`:`Bahan sama: ${base}`}>
+        <FoodArt name={i===odd?oddItem:base} />
+      </button>)}</div>
   </div></div>
 }
 
@@ -365,7 +376,8 @@ function Closing() {
   const g = useGameStore((s)=>s.game); const dismiss = useGameStore((s)=>s.dismissClosing)
   if (!g?.closingPending || !g.lastClosing) return null
   const c = g.lastClosing
-  return <div className="modal-backdrop"><div className="modal"><h2>Tutup Buku Bulan {c.month}</h2>
+  const { ref, dialogProps } = useModal<HTMLDivElement>(() => dismiss(0))
+  return <div className="modal-backdrop"><div className="modal" {...dialogProps} aria-labelledby="closing-title" ref={ref}><h2 id="closing-title">Tutup Buku Bulan {c.month}</h2>
     <div className="row"><span className="grow">Pemasukan</span><b>{rp(c.income)}</b></div>
     {c.bills.map((b)=><div key={b.label} className="row"><span className="grow">{b.label}</span><span>-{rp(b.amount)}</span></div>)}
     <div className="row"><span className="grow"><b>Untung bersih</b></span><b className={c.profit<0?'warn':''}>{rp(c.profit)}</b></div>
@@ -385,19 +397,36 @@ export function App() {
   // Returning player with a save: straight into the game, no name ask.
   useEffect(()=>{ autoContinue() },[autoContinue])
   const toasts = useGameStore((s)=>s.toasts); const minigame = useGameStore((s)=>s.minigame)
-  const tickReal = useGameStore((s)=>s.tickReal); const saveWarning = useGameStore((s)=>s.saveWarning)
+  const tickReal = useGameStore((s)=>s.tickReal); const saveWarning = useGameStore((s)=>s.saveWarning); const savedAt = useGameStore((s)=>s.savedAt)
   const last = useRef(performance.now())
   useEffect(()=>{
-    const t = setInterval(()=>{ const now=performance.now(); tickReal(Math.min(5,(now-last.current)/1000)); last.current=now }, 500)
-    return ()=>clearInterval(t)
+    // No 5s cap: a background tab's timer fires rarely, and dropping
+    // the rest would stop progress exactly when the game is closed or
+    // minimised. tickReal slices long gaps internally. While the page
+    // is hidden the shop earns at the offline rate, so leaving it open
+    // in the background is possible but pays half.
+    const step = () => {
+      const now = performance.now()
+      const dt = Math.max(0, (now - last.current) / 1000)
+      last.current = now
+      tickReal(Math.min(dt, 8 * 3600))
+    }
+    const t = setInterval(step, 500)
+    const onVis = () => { if (document.visibilityState === 'visible') step() }
+    const onHide = () => { step(); useGameStore.getState().flushSave?.() }
+    document.addEventListener('visibilitychange', onVis)
+    window.addEventListener('pagehide', onHide)
+    window.addEventListener('beforeunload', onHide)
+    return ()=>{ clearInterval(t); document.removeEventListener('visibilitychange', onVis); window.removeEventListener('pagehide', onHide); window.removeEventListener('beforeunload', onHide) }
   },[tickReal])
   if (screen==='title') return <><Title/><Toasts toasts={toasts}/></>
   return <div className="game-screen">
     <div className="canvas-slot"><GameCanvas/></div>
     <Hud/>
     {saveWarning && <div className="save-banner">Progres nggak tersimpan — ekspor save dari Menu.</div>}
+    {!saveWarning && savedAt > 0 && <div className="save-note" aria-live="polite">Tersimpan otomatis</div>}
     {panel!=='none' && <div className="action-area">
-      <button className="panel-close" aria-label="Tutup panel" onClick={()=>setPanel('none')}>✕</button>
+      <button className="panel-close" aria-label="Tutup panel" onClick={()=>setPanel('none')}><Icon name="close"/></button>
       {panel==='dishes' && <Dishes/>}{panel==='candidates' && <Candidates/>}{panel==='assets' && <Assets/>}{panel==='finance' && <Finance/>}
       {panel==='missions' && <Missions/>}{panel==='shop' && <Shop/>}{panel==='loans' && <Loans/>}
       {panel==='invest' && <Invest/>}{panel==='jobs' && <Jobs/>}{panel==='messages' && <Messages/>}

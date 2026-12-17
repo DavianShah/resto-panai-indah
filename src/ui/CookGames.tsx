@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { TYCOON, type DishId } from '../data/balance'
 import {
   COOK_GAMES, balanceScore, clampScore, cookSpeed, cookZoneHalfWidth,
@@ -6,6 +6,23 @@ import {
 } from '../core/cook-games'
 import { useGameStore } from '../store/game-store'
 import { playSfx } from './audio'
+import { FoodArt, type FoodArtName } from './food-art'
+import { useModal } from './use-modal'
+
+/**
+ * Shared shell for the cooking overlay: announces itself as a modal
+ * dialog, traps focus, closes on Escape and restores focus afterwards.
+ */
+function CookModal({ dish, title, onClose, children }: {
+  dish: { name: string }; title: string; onClose: () => void; children: ReactNode
+}) {
+  const { ref, dialogProps } = useModal<HTMLDivElement>(onClose)
+  return (
+    <div className="modal cook-modal" {...dialogProps} aria-label={`Masak ${dish.name}: ${title}`} ref={ref}>
+      {children}
+    </div>
+  )
+}
 
 /**
  * One unique cooking minigame per dish. All return a 4–20 score into the
@@ -59,14 +76,14 @@ export function CookGame() {
   const ctx: Ctx = { dishId, speed, half, done, live: (s) => { liveScore.current = s }, sfx: settings.sfx }
   return (
     <div className="modal-backdrop">
-      <div className="modal cook-modal" role="dialog" aria-label={`Masak ${dish.name}: ${def.title}`}>
+      <CookModal dish={dish} title={def.title} onClose={() => cancel()}>
         <div className="cook-head">
-          <span className="dish-emoji" aria-hidden="true">{dish.emoji}</span>
+          <FoodArt name={dishId} className="dish-art" />
           <span className="grow"><h2>{def.title}</h2><small>{dish.name} · kesulitan {'★'.repeat(dish.difficulty)}</small></span>
-          <span className="tag gold" aria-label={`Sisa waktu ${Math.ceil(left)} detik`}>{Math.ceil(left)} dtk</span>
+          <span className="tag gold" aria-label={`Sisa waktu ${Math.ceil(left)} detik`}>{Math.ceil(left)} detik</span>
         </div>
         <p>{def.instruction}</p>
-        {firstTime && <p className="cook-hint">💡 {def.hint}</p>}
+        {firstTime && <p className="cook-hint">{def.hint}</p>}
         <div className="cook-stage">
           {def.mechanic === 'flip' && <FlipGame {...ctx} />}
           {def.mechanic === 'steam' && <SteamGame {...ctx} />}
@@ -80,7 +97,7 @@ export function CookGame() {
           {def.mechanic === 'tenderness' && <TendernessGame {...ctx} />}
         </div>
         <button className="chip cook-cancel" onClick={cancel}>Batal (Esc) — bahan tidak terpakai</button>
-      </div>
+      </CookModal>
     </div>
   )
 }
@@ -140,7 +157,7 @@ function FlipGame({ speed, half, done, live, sfx }: Ctx) {
   }, [pos, round, scores, half, done, live, sfx])
   useKeys((code, down) => { if (down && (code === 'Space' || code === 'Enter')) flip() })
   return (<>
-    <div className="cook-visual" style={{ transform: `rotate(${(pos - 0.5) * 24}deg)` }}>🍳</div>
+    <div className="cook-visual" style={{ transform: `rotate(${(pos - 0.5) * 24}deg)` }}><FoodArt name="telur_dadar" /></div>
     <ZoneBar pos={pos} center={centers[round] ?? 0.5} half={half} label="Penanda balik dadar" />
     <p>Balik ke-{round + 1}/3 {scores.length > 0 && `· skor ${scores.map((s) => Math.round(s)).join(' · ')}`}</p>
     <button className="primary big" onClick={flip}>BALIK! (Spasi)</button>
@@ -173,12 +190,12 @@ function SteamGame({ speed, done, live, sfx }: Ctx) {
   useKeys((code, down) => { if (down && code.startsWith('Digit')) tap(Number(code.slice(5)) - 1) })
   void done
   return (<>
-    <div className="cook-visual">🍗💨</div>
+    <div className="cook-visual"><FoodArt name="ayam_pop" /></div>
     <div className="steam-grid">
       {[0, 1, 2, 3, 4, 5].map((i) => (
         <button key={i} className={`steam-vent ${i === active ? 'active' : ''}`} onClick={() => tap(i)}
           aria-label={`Katup uap ${i + 1}${i === active ? ' menyembur' : ''}`}>
-          {i === active ? '💨' : '·'}<small>{i + 1}</small>
+          {i === active ? <FoodArt name="steam" className="steam-mark" /> : '·'}<small>{i + 1}</small>
         </button>
       ))}
     </div>
@@ -211,7 +228,7 @@ function PourGame({ speed, half, done, live, sfx }: Ctx) {
       <div className="pour-glass">
         <span className="pour-target" style={{ bottom: `${target * 100}%` }} />
         <span className="pour-fill" style={{ height: `${Math.min(1, level) * 100}%` }} />
-        <span className="pour-ice">🧊🧊</span>
+        <span className="pour-ice"><FoodArt name="ice" /></span>
       </div>
     </div>
     <p>{level > 0.95 ? 'Awas tumpah!' : 'Tahan tombol / Spasi, lepas di garis emas'}</p>
@@ -244,9 +261,9 @@ function StirGame({ speed, live, sfx }: Ctx) {
   const dot = (a: number, r: number) => ({ left: `${50 + Math.cos(a) * r}%`, top: `${50 + Math.sin(a) * r}%` })
   return (<>
     <div className="stir-pot" onPointerMove={onMove} onPointerDown={onMove} role="img" aria-label="Panci rendang, gerakkan sendok mengikuti titik bumbu">
-      <span className="stir-target" style={dot(target, 36)}>✦</span>
-      <span className="stir-spoon" style={dot(spoon, 36)}>🥄</span>
-      <span className="stir-center">🥩</span>
+      <span className="stir-target" style={dot(target, 36)} />
+      <span className="stir-spoon" style={dot(spoon, 36)}><FoodArt name="spoon" className="spoon-art" /></span>
+      <span className="stir-center"><FoodArt name="meat" /></span>
     </div>
     <p>Gerakkan mouse/sentuh di panci, atau ← → untuk memutar sendok</p>
   </>)
@@ -256,10 +273,10 @@ function StirGame({ speed, live, sfx }: Ctx) {
 function BalanceGame({ done, live, sfx }: Ctx) {
   const targets = [72, 45, 62]
   const [vals, setVals] = useState([30, 75, 35])
-  const labels = ['🥥 Santan', '🍋 Asam kandis', '🌶️ Cabai']
+  const labels = ['Santan', 'Asam kandis', 'Cabai'] as const
   useEffect(() => { live(balanceScore(vals, targets)) }, [vals, live])
   return (<>
-    <div className="cook-visual">🐟</div>
+    <div className="cook-visual"><FoodArt name="gulai_ikan" /></div>
     {labels.map((label, i) => (
       <label key={label} className="balance-row">
         <span>{label}</span>
@@ -308,7 +325,7 @@ function WhiskGame({ speed, done, live, sfx }: Ctx) {
     <div className="pour-wrap"><div className="pour-glass whisk-glass">
       <span className="pour-target" style={{ bottom: `${target * 100}%` }} />
       <span className="pour-fill froth-fill" style={{ height: `${froth * 100}%` }} />
-      <span className="pour-ice">🍵</span>
+      <span className="pour-ice"><FoodArt name="teh_talua" className="pour-art" /></span>
     </div></div>
     <p>{overflow.current ? 'Busa pecah! Kurangi kocokan.' : `Ketuk bergantian — sekarang ${side}`}</p>
     <div className="row wrap" style={{ justifyContent: 'center' }}>
@@ -338,7 +355,7 @@ function PoundGame({ speed, done, live, sfx }: Ctx) {
     if (best >= 0 && bestErr < 0.6) {
       errorsRef.current = errorsRef.current.map((e, i) => (i === best ? t - (beats[best] ?? 0) : e))
       setErrors(errorsRef.current)
-      setFlash(bestErr <= 0.1 ? 'Pas! 💥' : bestErr <= 0.25 ? 'Bagus' : 'Meleset…')
+      setFlash(bestErr <= 0.1 ? 'Pas!' : bestErr <= 0.25 ? 'Bagus' : 'Meleset…')
       if (sfx) playSfx('plate')
     }
   }, [t, beats, sfx])
@@ -348,7 +365,7 @@ function PoundGame({ speed, done, live, sfx }: Ctx) {
   return (<>
     <div className="pound-stage" onPointerDown={tap} role="button" aria-label="Geprek dendeng">
       <span className="pound-ring" style={{ transform: `scale(${ring})` }} />
-      <span className="pound-meat">🥩</span>
+      <span className="pound-meat"><FoodArt name="meat" /></span>
     </div>
     <p>{flash || 'Ketuk daging / Spasi saat lingkaran menyentuh daging'} · {errors.filter((e) => e !== null).length}/4</p>
     <button className="primary big" onClick={tap}>GEPREK! (Spasi)</button>
@@ -395,20 +412,20 @@ function GrillGame({ speed, half, done, live, sfx }: Ctx) {
         </button>
       ))}
     </div>
-    <p>🔥 Arang membara — klik ayam / tombol 1–3 di zona emas</p>
+    <p>Arang membara — klik ayam / tombol 1–3 di zona emas</p>
   </>)
 }
 
 /* Soto Padang — sequence memory */
-/* Kerupuk merah has no emoji that renders red (🍘 is a black-nori blob),
-   so it gets a CSS disc in the cracker's pink-red instead. */
-const SOTO_ITEMS: { id: string; label: string; emoji: string; disc?: boolean }[] = [
-  { id: 'paru', label: 'Paru kering', emoji: '🥩' },
-  { id: 'perkedel', label: 'Perkedel', emoji: '🥔' },
-  { id: 'bihun', label: 'Bihun', emoji: '🍜' },
-  { id: 'seledri', label: 'Seledri', emoji: '🌿' },
-  { id: 'bawang', label: 'Bawang goreng', emoji: '🧅' },
-  { id: 'kerupuk', label: 'Kerupuk merah', emoji: '', disc: true },
+/* Each topping is drawn as its own SVG; no emoji, so the tray looks the
+   same on every device. */
+const SOTO_ITEMS: { id: string; label: string; art: FoodArtName }[] = [
+  { id: 'paru', label: 'Paru kering', art: 'meat' },
+  { id: 'perkedel', label: 'Perkedel', art: 'egg' },
+  { id: 'bihun', label: 'Bihun', art: 'cabbage' },
+  { id: 'seledri', label: 'Seledri', art: 'garlic' },
+  { id: 'bawang', label: 'Bawang goreng', art: 'onion' },
+  { id: 'kerupuk', label: 'Kerupuk merah', art: 'dendeng' },
 ]
 function SequenceGame({ speed, done, live, sfx }: Ctx) {
   const seq = useMemo(() => Array.from({ length: 5 }, () => Math.floor(Math.random() * SOTO_ITEMS.length)), [])
@@ -445,15 +462,14 @@ function SequenceGame({ speed, done, live, sfx }: Ctx) {
     <p>{phase === 'show'
       ? <>Hafalkan: {showIdx === 0 ? '…' : seq.slice(0, showIdx).map((i, k) => {
           const item = SOTO_ITEMS[i]
-          return <span key={k}>{k > 0 ? ' ' : ''}{item?.disc
-            ? <span className="kerupuk-disc small" aria-hidden="true" /> : item?.emoji}</span>
+          return <span key={k} className="seq-chip">{k > 0 ? ' ' : ''}{item && <FoodArt name={item.art} />}</span>
         })}</>
       : `Urutkan! Benar ${picked}/${seq.length}${wrong ? ` · salah ${wrong}` : ''}`}</p>
     <div className="sort-grid seq-grid">
       {SOTO_ITEMS.map((item, i) => (
         <button key={item.id} className={i === showing ? 'seq-show' : ''} onClick={() => pick(i)}
           aria-label={`${item.label}, tombol ${i + 1}`}>
-          {item.disc ? <span className="kerupuk-disc" aria-hidden="true" /> : item.emoji}
+          <FoodArt name={item.art} />
           <small>{item.label}</small>
         </button>
       ))}
@@ -484,7 +500,7 @@ function TendernessGame({ speed, half, done, live, sfx }: Ctx) {
   const stop = () => { if (!holding.current) return; holding.current = false; done(zoneScore(levelRef.current, center, half)) }
   useKeys((code, down) => { if (code === 'Space') { if (down) start(); else stop() } })
   return (<>
-    <div className="cook-visual">🍛{level > 0.4 ? '💨' : ''}</div>
+    <div className="cook-visual"><FoodArt name="gulai_tunjang" /></div>
     <ZoneBar pos={Math.min(1, level + wobble)} center={center} half={half} label="Meter keempukan tunjang" />
     <p>{level < 0.5 ? 'Masih alot…' : level < 0.68 ? 'Mulai empuk…' : level <= 0.86 ? 'Empuk! Lepas sekarang!' : 'Hancur! Lepas!'}</p>
     <button className="primary big" onPointerDown={start} onPointerUp={stop} onPointerLeave={stop}>TAHAN UNTUK REBUS</button>

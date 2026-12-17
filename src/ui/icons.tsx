@@ -20,6 +20,9 @@ const paths: Record<string, string> = {
   star: 'M12 4l2.3 4.9 5.2.7-3.8 3.6 1 5.2L12 15.9l-4.7 2.5 1-5.2L4.5 9.6l5.2-.7z',
   bowl: 'M4 12h16a8 8 0 0 1-16 0zM8 8c1-2 3-2 4 0M13 8c1-2 3-2 4 0M6 21h12',
   bolt: 'M13 2L5 13h5l-1 9 8-11h-5z',
+  alert: 'M12 4l9 16H3zM12 10v4m0 3v.01',
+  check: 'M4 12.5l5 5L20 6.5',
+  close: 'M6 6l12 12M18 6L6 18',
 }
 export function Icon({ name }: { name: string }) {
   return (
