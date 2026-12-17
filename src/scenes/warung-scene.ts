@@ -863,9 +863,11 @@ export class WarungScene extends Phaser.Scene {
     const view = this.cameras.main.worldView
     // At city-wide zoom the mid/front occluder layers are imperceptible
     // (traffic is a few px) but would triple the bake queue, so only
-    // the city layer queues until the player zooms back in.
+    // the city layer queues until the player zooms back in. Threshold is
+    // the zoom where a chunk texel is about one screen pixel: below it
+    // the extra layers are invisible anyway, above it they matter.
     const zoomCss = this.cameras.main.zoom / this.dpr
-    const occluders = zoomCss >= 0.42
+    const occluders = zoomCss >= 0.6
     // City-wide zoom bakes at low supersample + no disorder detail:
     // texels are far below screen pixels there, so full-SS chunks
     // were pure bake/fill cost. Zooming in re-queues hi-tier chunks.
@@ -1564,7 +1566,12 @@ export class WarungScene extends Phaser.Scene {
         fontFamily: 'system-ui, sans-serif', fontSize: `${Math.round(15 * u * this.dpr)}px`, color: '#6a5a44',
       }).setOrigin(0.5).setDepth(10).setScrollFactor(0)
       this.miniTexts = [title, hint]
-      const zone = this.add.zone(0, 0, 10, 10).setInteractive().setDepth(9).setScrollFactor(0)
+      // Full-screen input zone behind the marker bar: one big target
+      // instead of a 10x10 invisible box, so tapping anywhere in the
+      // overlay stops the marker (and so does Space).
+      const zone = this.add.zone(0, 0, this.vw, this.vh).setOrigin(0.5)
+        .setInteractive({ useHandCursor: true }).setDepth(9).setScrollFactor(0)
+      zone.setPosition(this.vw / 2, this.vh / 2)
       zone.on('pointerup', () => { if (!this.dragged) this.stopMinigame() })
       this.zones.push(zone)
       this.miniZone = zone
