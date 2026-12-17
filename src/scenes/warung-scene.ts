@@ -7,7 +7,7 @@ type Phase = 'belanja' | 'masak' | 'jualan' | 'tutup' | 'malam'
 type SkyPhase = 'day' | 'dawn' | 'night'
 type MinigameScore = 4 | 12 | 20
 import { ISO, box, poly, px, py, shade, slab, wallX, wallY } from './iso'
-import { bike, car, person, SHIRTS } from './actors'
+import { bike, car, person, PANTS, SHIRTS, SKINS, type PersonOpts } from './actors'
 import { createTraffic, stepTraffic, vehiclePos, PARKED_BIKES } from './traffic'
 import type { TrafficState } from './traffic'
 import { drawCity, drawForegroundOccluders, SIDE_PLOT_BOUNDS, SIDE_TABLES, WORLD, type Bounds, type BranchStatusMap, type SidePlotStatusMap } from './city'
@@ -26,7 +26,7 @@ const CHUNK_MARGIN = 160
 const RESTO_BOUNDS = { x: 240, y: -84, w: 530, h: 430 }
 const RESTO_SS = 2
 
-interface ChunkJob { key: string; layer: 'city' | 'mid' | 'front' | 'east'; depth: number; cx: number; cy: number; dist: number }
+interface ChunkJob { key: string; layer: 'city' | 'mid' | 'front' | 'east'; depth: number; cx: number; cy: number; dist: number; lo?: boolean }
 /** Smooth day/night: baked layers crossfade over this long instead
  * of popping at the phase boundary (Tanaka: switching was rough). */
 const PHASE_FADE_MS = 3800
@@ -139,6 +139,28 @@ export class WarungScene extends Phaser.Scene {
   private viewH = 0
   private boundsPadX = 0
   private boundsPadY = 0
+  // Perf instrumentation (Tanaka: laggy pan): rolling update/bake
+  // timings published to window.__restoPerf twice a second so lag
+  // reports can be profiled instead of guessed. Negligible cost.
+  private perfFrames = 0
+  private perfUpdateMs = 0
+  private perfUpdateMax = 0
+  private perfBakeMs = 0
+  private perfBakeCount = 0
+  private perfBakeMax = 0
+  private perfPublishAt = 0
+  // Actor sprite cache: people/vehicles were vector-redrawn into
+  // Graphics every frame (Phaser re-tessellates the whole command
+  // buffer per render). Each variant bakes once to a texture and
+  // renders as a batched quad; walk/bob quantize to cached frames,
+  // light applies as tint so day/night stays smooth.
+  private actorTex = new Map<string, string>()
+  private actorPool: Phaser.GameObjects.Image[] = []
+  private actorPoolIdx = 0
+  private prefetchJobs: ChunkJob[] = []
+  private fpsLowSince = 0
+  private dprStep = 0
+  private dprChangedAt = 0
   private onSpace = (e: KeyboardEvent) => { if (e.code === 'Space') this.stopMinigame() }
 
   constructor() { super('warung') }
@@ -162,7 +184,7 @@ export class WarungScene extends Phaser.Scene {
     // Chunk supersampling: texel <= device pixel at hero zoom, with a
     // little headroom for zooming in; capped for GPU memory (640 world
     // units at 1.6x = 1024px texture, same as the old chunk texture).
-    this.chunkSS = Phaser.Math.Clamp(this.heroZoomCss * this.dpr * 1.2, 1.15, 1.6)
+    this.chunkSS = Phaser.Math.Clamp(this.heroZoomCss * this.dpr * 1.15, 1.1, 1.45)
   }
 
   create(): void {
@@ -318,6 +340,7 @@ export class WarungScene extends Phaser.Scene {
   }
 
   update(time: number, delta: number): void {
+    const perfT0 = performance.now()
     const store = useGameStore.getState()
     if (store.minigameMenu && this.marker && !this.minigameDone) {
       if (performance.now() - this.minigameStartedAt > 5000) {
@@ -353,6 +376,46 @@ export class WarungScene extends Phaser.Scene {
     stepTraffic(this.traffic, delta / 1000)
     this.draw(time / 1000, store.game, store.minigameMenu !== null)
     this.syncLabels(store.game, store.minigameMenu)
+    const perfMs = performance.now() - perfT0
+    this.perfFrames++
+    this.perfUpdateMs += perfMs
+    if (perfMs > this.perfUpdateMax) this.perfUpdateMax = perfMs
+    if (perfT0 >= this.perfPublishAt) {
+      this.perfPublishAt = perfT0 + 500
+      const texPx = Math.round(CHUNK * this.chunkSS) ** 2
+      ;(window as unknown as { __restoPerf?: unknown }).__restoPerf = {
+        fps: Math.round(this.game.loop.actualFps),
+        updateMsAvg: +(this.perfUpdateMs / Math.max(1, this.perfFrames)).toFixed(2),
+        updateMsMax: +this.perfUpdateMax.toFixed(1),
+        bakeMsAvg: this.perfBakeCount ? +(this.perfBakeMs / this.perfBakeCount).toFixed(1) : 0,
+        bakeMsMax: +this.perfBakeMax.toFixed(1),
+        bakes: this.perfBakeCount,
+        chunks: this.chunks.size,
+        chunkTexMB: +(this.chunks.size * texPx * 4 / 1048576).toFixed(1),
+        labels: this.cityLabelTexts.length,
+        labelsVisible: this.cityLabelTexts.filter((l) => l.visible).length,
+        actorTex: this.actorTex.size,
+        actorsDrawn: this.actorPoolIdx,
+        pendingChunks: this.pendingJobs.length - this.pendingIdx,
+        canvas: `${this.vw}x${this.vh}`,
+        zoomCss: +(this.cameras.main.zoom / this.dpr).toFixed(2),
+      }
+      this.perfFrames = 0; this.perfUpdateMs = 0; this.perfUpdateMax = 0
+      // Adaptive quality: sustained low fps steps the render DPR
+      // down (fill-rate is the phone bottleneck); never steps back
+      // up mid-session, so no resize churn. Quality only drops on
+      // devices that are actually struggling.
+      const fps = this.game.loop.actualFps
+      if (fps > 0 && fps < 38 && this.dprStep < 2 && perfT0 - this.dprChangedAt > 6000) {
+        if (!this.fpsLowSince) this.fpsLowSince = perfT0
+        else if (perfT0 - this.fpsLowSince > 3000) {
+          this.fpsLowSince = 0
+          this.dprStep++
+          this.dprChangedAt = perfT0
+          window.dispatchEvent(new CustomEvent('resto-dpr', { detail: this.dprStep }))
+        }
+      } else this.fpsLowSince = 0
+    }
   }
 
   private stopMinigame(): void {
@@ -540,6 +603,85 @@ export class WarungScene extends Phaser.Scene {
       y > this.viewY - pad && y < this.viewY + this.viewH + pad
   }
 
+  private actorImage(key: string, x: number, y: number, depth: number, tint: number): void {
+    let img = this.actorPool[this.actorPoolIdx]
+    if (!img) {
+      img = this.add.image(0, 0, key)
+      this.actorPool[this.actorPoolIdx] = img
+    }
+    this.actorPoolIdx++
+    img.setTexture(key).setPosition(x, y).setDepth(depth).setVisible(true)
+    if (tint >= 0.999) img.clearTint()
+    else { const v = Math.round(255 * tint); img.setTint((v << 16) | (v << 8) | v) }
+  }
+
+  private bakeActor(key: string, w: number, h: number, draw: (g: Phaser.GameObjects.Graphics) => void, ss = 2): string {
+    if (this.actorTex.size > 900) {
+      // LRU evict the oldest third (hits refresh order in actorImage
+      // callers via touchActor); never wipe textures in current use.
+      let n = 300
+      for (const k of this.actorTex.keys()) {
+        if (n-- <= 0) break
+        this.textures.remove(k)
+        this.actorTex.delete(k)
+      }
+    }
+    const SS = ss
+    const g = this.make.graphics({}, false)
+    g.setScale(SS)
+    draw(g)
+    const rt = this.add.renderTexture(0, 0, w * SS, h * SS).setVisible(false)
+    rt.draw(g, 0, 0)
+    rt.render()
+    rt.saveTexture(key)
+    rt.destroy(); g.destroy()
+    this.actorTex.set(key, key)
+    return key
+  }
+
+  /** Person as cached sprite; anchor = feet at px(gx,gy),py(gx,gy). */
+  private personSprite(depthBase: number, gx: number, gy: number, shirt: number, opts: PersonOpts = {}): void {
+    const skin = opts.skin ?? SKINS[Math.abs(Math.round(gx * 7 + gy * 3)) % SKINS.length] ?? 0xc98a5a
+    const pants = opts.pants ?? PANTS[Math.abs(Math.round(gx * 5 + gy)) % PANTS.length] ?? 0x3d4450
+    const walkQ = opts.walk !== undefined ? Math.round(((opts.walk % (Math.PI * 2)) + Math.PI * 2) % (Math.PI * 2) / (Math.PI / 4)) % 8 : -1
+    const scale = opts.scale ?? 1
+    const key = `p-${shirt}-${skin}-${pants}-${opts.hijab ?? 0}-${opts.peci ? 1 : 0}-${opts.cap ?? 0}-${opts.apron ? 1 : 0}-${opts.seated ? 1 : 0}-${opts.facing ?? 1}-${walkQ}-${scale}-${opts.hair ?? 0}`
+    if (!this.actorTex.has(key)) {
+      // Bake at the grid point whose feet land at (32,76) in the
+      // 64x84 sprite: gx-gy=-14, gx+gy=0.75.
+      this.bakeActor(key, 64, 84, (g) => {
+        const bakeOpts: PersonOpts = { ...opts, skin, pants, bob: 0, light: 1 }
+        if (walkQ >= 0) bakeOpts.walk = walkQ * Math.PI / 4
+        else delete bakeOpts.walk
+        person(g, -6.625, 7.375, shirt, bakeOpts)
+      })
+    }
+    this.actorTex.delete(key); this.actorTex.set(key, key) // LRU touch
+    const bob = opts.bob ?? 0 // walk bob is baked into the walk frame
+    const img = this.actorPool[this.actorPoolIdx]
+    this.actorImage(key, px(gx, gy), py(gx, gy), depthBase + Math.min(0.09, Math.max(0, (gx + gy + 60) * 0.0004)), opts.light ?? 1)
+    const placed = img ?? this.actorPool[this.actorPoolIdx - 1]!
+    placed.setOrigin(32 / 64, (76 - bob) / 84).setDisplaySize(64, 84)
+  }
+
+  /** Vehicle as cached sprite; anchor = ground centre px(gx,gy). */
+  private vehicleSprite(depthBase: number, v: VehicleDraw, t: number, night: boolean): void {
+    const rotQ = v.parked ? -1 : Math.floor(t * 3) % 3
+    const key = `v-${v.kind}-${v.color}-${v.dir}-${v.axis}-${night ? 1 : 0}-${v.parked ? 1 : 0}-${rotQ}`
+    if (!this.actorTex.has(key)) {
+      // Ground centre at (150,120): gx-gy=-10.3125, gx+gy=3.5.
+      this.bakeActor(key, 300, 170, (g) => {
+        if (v.kind === 'bike') bike(g, -3.40625, 6.90625, v.dir, v.color, night, v.parked, rotQ >= 0 ? rotQ / 3 : 0.6, v.axis)
+        else car(g, -3.40625, 6.90625, v.dir, v.color, night, rotQ >= 0 ? rotQ / 3 : 0, v.axis)
+      }, 1.25)
+    }
+    this.actorTex.delete(key); this.actorTex.set(key, key) // LRU touch
+    this.actorImage(key, px(v.gx, v.gy), py(v.gx, v.gy),
+      depthBase + Math.min(0.09, Math.max(0, (v.gx + v.gy + 60) * 0.0004)), 1)
+    const placed = this.actorPool[this.actorPoolIdx - 1]!
+    placed.setOrigin(150 / 300, 120 / 170).setDisplaySize(300, 170)
+  }
+
   private draw(t: number, game: GameState | null, minigame: boolean): void {
     const g = this.gfx
     if (!g || !this.farGfx) return
@@ -569,16 +711,25 @@ export class WarungScene extends Phaser.Scene {
     this.layoutSky()
     this.drawClouds(t)
     this.ensureChunks(skyPhase)
+    // Cull the ~90 city label texts to the view (each is its own
+    // texture/draw call when visible to the renderer).
+    for (const label of this.cityLabelTexts) {
+      label.setVisible(this.inView(label.x, label.y, 220))
+    }
     g.clear(); this.farGfx.clear()
-    this.drawFarLife(this.farGfx, t, night)
+    this.actorPoolIdx = 0
+    // City-wide zoom: actors are a few px; skip them entirely.
+    const actorsVisible = cam.zoom / this.dpr >= 0.28
+    if (actorsVisible) this.drawFarLife(this.farGfx, t, night)
     const restoVisible = this.inView(RESTO_BOUNDS.x + RESTO_BOUNDS.w / 2, RESTO_BOUNDS.y + RESTO_BOUNDS.h / 2, RESTO_BOUNDS.w / 2)
     if (this.restoImg) this.restoImg.setVisible(restoVisible)
     if (this.labels) this.labels.setVisible(restoVisible)
     if (restoVisible) {
       this.ensureResto(game, phase, night)
-      this.drawRestoDynamic(g, t, game, phase)
+      if (actorsVisible) this.drawRestoDynamic(g, t, game, phase)
     }
-    this.drawStreetLife(g, t, game, night)
+    if (actorsVisible) this.drawStreetLife(g, t, game, night)
+    for (let i = this.actorPoolIdx; i < this.actorPool.length; i++) this.actorPool[i]!.setVisible(false)
     if (this.darkness > 0.03) {
       const la = this.darkness
       for (const [lx, ly] of [[px(2.6, 5.4), py(2.6, 5.4, 66)], [px(7.6, 5.4), py(7.6, 5.4, 66)]] as const) {
@@ -698,6 +849,7 @@ export class WarungScene extends Phaser.Scene {
       this.chunkRangeKey = ''
       this.pendingJobs = []
       this.pendingIdx = 0
+      this.prefetchJobs = []
     }
     const view = this.cameras.main.worldView
     // At city-wide zoom the mid/front occluder layers are imperceptible
@@ -705,6 +857,10 @@ export class WarungScene extends Phaser.Scene {
     // the city layer queues until the player zooms back in.
     const zoomCss = this.cameras.main.zoom / this.dpr
     const occluders = zoomCss >= 0.42
+    // City-wide zoom bakes at low supersample + no disorder detail:
+    // texels are far below screen pixels there, so full-SS chunks
+    // were pure bake/fill cost. Zooming in re-queues hi-tier chunks.
+    const lo = !occluders
     const cx0 = Math.max(0, Math.floor((view.x - CHUNK_MARGIN - WORLD.x) / CHUNK))
     const cy0 = Math.max(0, Math.floor((view.y - CHUNK_MARGIN - WORLD.y) / CHUNK))
     const cx1 = Math.min(Math.ceil(WORLD.w / CHUNK) - 1, Math.floor((view.x + view.width + CHUNK_MARGIN - WORLD.x) / CHUNK))
@@ -733,12 +889,12 @@ export class WarungScene extends Phaser.Scene {
             const bx = WORLD.x + cx * CHUNK; const by = WORLD.y + cy * CHUNK
             if (bx + CHUNK < 560 || bx > 960 || by + CHUNK < 40 || by > 460) continue
           }
-          const key = `${layer.name}-${phase}-${cx}-${cy}`
+          const key = `${layer.name}-${phase}-${lo ? 'lo-' : ''}${cx}-${cy}`
           needed.add(key)
           if (!this.chunks.has(key)) {
             const dx = WORLD.x + cx * CHUNK + CHUNK / 2 - viewCx
             const dy = WORLD.y + cy * CHUNK + CHUNK / 2 - viewCy
-            pending.push({ key, layer: layer.name, depth: layer.depth, cx, cy, dist: dx * dx + dy * dy, prio: layer.prio })
+            pending.push({ key, layer: layer.name, depth: layer.depth, cx, cy, dist: dx * dx + dy * dy, prio: layer.prio, lo })
           }
         }
       }
@@ -765,6 +921,23 @@ export class WarungScene extends Phaser.Scene {
       baked++
       if (performance.now() - frameStart > 8) break
     }
+    // Idle prefetch: once the view is fully baked, bake the ring of
+    // city chunks just outside it (one per frame, only while fps is
+    // healthy) so panning into new streets doesn't hitch on bake.
+    if (this.pendingIdx >= this.pendingJobs.length && !lo && this.game.loop.actualFps > 45) {
+      if (!this.prefetchJobs.length) {
+        for (let cy = cy0 - 1; cy <= cy1 + 1; cy++) for (let cx = cx0 - 1; cx <= cx1 + 1; cx++) {
+          if (cx >= cx0 && cx <= cx1 && cy >= cy0 && cy <= cy1) continue
+          if (cx < 0 || cy < 0 || cx > Math.ceil(WORLD.w / CHUNK) - 1 || cy > Math.ceil(WORLD.h / CHUNK) - 1) continue
+          const key = `city-${phase}-${cx}-${cy}`
+          if (!this.chunks.has(key)) {
+            this.prefetchJobs.push({ key, layer: 'city', depth: 1, cx, cy, dist: 0 })
+          }
+        }
+      }
+      const job = this.prefetchJobs.shift()
+      if (job && !this.chunks.has(job.key)) this.bakeChunk(job, phase)
+    } else if (lo) this.prefetchJobs = []
   }
 
   private bakeChunk(job: ChunkJob, phase: SkyPhase): void {
@@ -774,7 +947,7 @@ export class WarungScene extends Phaser.Scene {
     const started = performance.now()
     const g = this.make.graphics({}, false)
     if (job.layer === 'city') {
-      const labels = drawCity(g, phase, bounds, this.branchMap, this.sideMap)
+      const labels = drawCity(g, phase, bounds, this.branchMap, this.sideMap, !job.lo)
       if (!this.cityLabelsBuilt) {
         this.cityLabelsBuilt = true
         for (const l of labels) {
@@ -787,7 +960,7 @@ export class WarungScene extends Phaser.Scene {
     } else {
       drawForegroundOccluders(g, phase, job.layer, bounds, this.branchMap, this.sideMap)
     }
-    const ss = this.chunkSS
+    const ss = job.lo ? Math.min(this.chunkSS, 0.55) : this.chunkSS
     const texSize = Math.round(CHUNK * ss)
     g.setScale(ss)
     const rt = this.add.renderTexture(0, 0, texSize, texSize).setVisible(false)
@@ -799,7 +972,15 @@ export class WarungScene extends Phaser.Scene {
     img.setDisplaySize(CHUNK, CHUNK)
     if (this.fadeStartAt) img.setAlpha(this.fadeProgress())
     this.chunks.set(job.key, img)
+    // Drop the other tier of the same cell now its replacement exists.
+    const otherKey = job.lo
+      ? `${job.layer}-${phase}-${job.cx}-${job.cy}`
+      : `${job.layer}-${phase}-lo-${job.cx}-${job.cy}`
+    const other = this.chunks.get(otherKey)
+    if (other && !this.fadeStartAt) { other.destroy(); this.textures.remove(otherKey); this.chunks.delete(otherKey) }
     const ms = performance.now() - started
+    this.perfBakeMs += ms; this.perfBakeCount++
+    if (ms > this.perfBakeMax) this.perfBakeMax = ms
     if (ms > 60) console.info(`[city] chunk ${job.key} baked in ${ms.toFixed(0)}ms`)
   }
 
@@ -947,7 +1128,7 @@ export class WarungScene extends Phaser.Scene {
     const seats: [number, number, 1 | -1][] = []
     for (const [gx, gy] of INDOOR_TABLES) { seats.push([gx - 0.72, gy, 1]); seats.push([gx + 0.72, gy, -1]) }
     seats.slice(0, phase === 'malam' ? 3 : diners).forEach(([gx, gy, f], i) => {
-      person(g, gx, gy, SHIRTS[(i + 2) % SHIRTS.length] ?? 0x5a7a2e, {
+      this.personSprite(3.1, gx, gy, SHIRTS[(i + 2) % SHIRTS.length] ?? 0x5a7a2e, {
         seated: true, bob: Math.sin(t * 2.6 + i * 1.9) * 1.5, scale: 0.98, facing: f, light,
         hijab: i % 3 === 0 ? [0x94586a, 0x4a7a72, 0xb0707e][i % 3] : undefined,
         peci: i % 4 === 2, cap: i % 5 === 4 ? 0x4a6a82 : undefined,
@@ -956,12 +1137,12 @@ export class WarungScene extends Phaser.Scene {
     this.drawTerraceDiners(g, t, game, light)
     const bob = Math.sin(t * 3) * 1.6
     if (phase === 'belanja') {
-      person(g, 0.4, 5.0, 0x9e4a3a, { bob, apron: true, light })
+      this.personSprite(3.1, 0.4, 5.0, 0x9e4a3a, { bob, apron: true, light })
       for (let i = 0; i < 3; i++) {
-        person(g, -1.6 + i * 1.5 + 0.6, 4.45, SHIRTS[i + 1] ?? 0x2e7a6a, { bob: Math.sin(t * 2.6 + i) * 1.4, scale: 0.95 })
+        this.personSprite(3.1, -1.6 + i * 1.5 + 0.6, 4.45, SHIRTS[i + 1] ?? 0x2e7a6a, { bob: Math.sin(t * 2.6 + i) * 1.4, scale: 0.95 })
       }
-    } else person(g, 4.9, 3.75, 0x9e4a3a, { bob, apron: true, light })
-    if (phase !== 'malam') person(g, 3.1, 2.15, 0x4a6a82, { bob: Math.sin(t * 4 + 2) * 1.6, skin: 0xa86a42, peci: true, apron: true, light })
+    } else this.personSprite(3.1, 4.9, 3.75, 0x9e4a3a, { bob, apron: true, light })
+    if (phase !== 'malam') this.personSprite(3.1, 3.1, 2.15, 0x4a6a82, { bob: Math.sin(t * 4 + 2) * 1.6, skin: 0xa86a42, peci: true, apron: true, light })
     if (phase === 'jualan' || !game) {
       // Uni serving: walks a loop between the meja makan with a tray
       const wp: [number, number][] = [[4.8, 3.25], [5.1, 2.2], [6.5, 3.1], [7.85, 3.2], [6.45, 4.05]]
@@ -969,16 +1150,16 @@ export class WarungScene extends Phaser.Scene {
       const i0 = Math.floor(seg); const fr = seg - i0
       const [ax, ay] = wp[i0]!; const [bx, by] = wp[(i0 + 1) % wp.length]!
       const ux = ax + (bx - ax) * fr; const uy = ay + (by - ay) * fr
-      person(g, ux, uy, 0xb89a4a, { walk: t * 7.5, hijab: 0xc9a86a, skin: 0xd69a68, apron: true, light, facing: bx >= ax ? 1 : -1 })
+      this.personSprite(3.1, ux, uy, 0xb89a4a, { walk: t * 7.5, hijab: 0xc9a86a, skin: 0xd69a68, apron: true, light, facing: bx >= ax ? 1 : -1 })
       const tx = px(ux, uy); const ty = py(ux, uy, 40)
       g.fillStyle(0xd8dce0); g.fillEllipse(tx + 13, ty, 22, 8)
       g.fillStyle(0xffffff); g.fillEllipse(tx + 13, ty - 3, 15, 6)
       g.fillStyle(0x8a3b1e); g.fillEllipse(tx + 13, ty - 5, 10, 4.5)
     }
     if (phase === 'malam') {
-      person(g, 6.38, 2.75, 0x6a7a4a, { seated: true, facing: 1, hijab: 0x8a6a8e, skin: 0xb87a4e, light })
-      person(g, 7.82, 2.75, 0xb89a4a, { seated: true, facing: -1, hijab: 0xc9a86a, skin: 0xd69a68, light })
-      person(g, 7.1, 2.03, 0x4a6a82, { seated: true, skin: 0xa86a42, peci: true, light })
+      this.personSprite(3.1, 6.38, 2.75, 0x6a7a4a, { seated: true, facing: 1, hijab: 0x8a6a8e, skin: 0xb87a4e, light })
+      this.personSprite(3.1, 7.82, 2.75, 0xb89a4a, { seated: true, facing: -1, hijab: 0xc9a86a, skin: 0xd69a68, light })
+      this.personSprite(3.1, 7.1, 2.03, 0x4a6a82, { seated: true, skin: 0xa86a42, peci: true, light })
       for (const gx of [3.2, 5, 6.8]) {
         const x = px(gx, 3.2); const y = py(gx, 3.2, 118)
         g.lineStyle(2, 0x231a16); g.lineBetween(x, y, x, y + 22)
@@ -999,7 +1180,7 @@ export class WarungScene extends Phaser.Scene {
         if (n % 2 === 0) spots.push([gx, gy + 0.72, 1])
         for (const [sx, sy, f] of spots) {
           if (!this.inView(px(sx, sy), py(sx, sy))) continue
-          person(g, sx, sy, SHIRTS[(n + 3) % SHIRTS.length] ?? 0x6a7a4a, {
+          this.personSprite(3.1, sx, sy, SHIRTS[(n + 3) % SHIRTS.length] ?? 0x6a7a4a, {
             seated: true, bob: Math.sin(t * 2.5 + n * 1.7) * 1.5, scale: 0.98, facing: f, light,
             hijab: n % 3 === 1 ? [0x8a6a8e, 0xb0707e, 0x4a7a72][n % 3] : undefined,
             peci: n % 5 === 3, cap: n % 6 === 5 ? 0x94586a : undefined,
@@ -1010,7 +1191,7 @@ export class WarungScene extends Phaser.Scene {
       // pelayan serving the terrace when staffed, else player checks in
       const [tx, ty] = SIDE_TABLES[id][1]!
       const sway = Math.sin(t * 0.5 + (id === 'rumahUni' ? 0 : 2)) * 0.55
-      person(g, tx + sway, ty + 1.05, 0x2e7a6a, {
+      this.personSprite(3.1, tx + sway, ty + 1.05, 0x2e7a6a, {
         walk: t * 7, apron: true, light, facing: Math.cos(t * 0.5) >= 0 ? 1 : -1,
         hijab: id === 'kosPutra' ? 0xc9a86a : undefined,
       })
@@ -1145,28 +1326,25 @@ export class WarungScene extends Phaser.Scene {
     return pool
   }
 
-  private drawVehicles(g: Phaser.GameObjects.Graphics, list: VehicleDraw[], t: number, night: boolean): void {
-    for (const v of list) {
-      if (v.kind === 'bike') bike(g, v.gx, v.gy, v.dir, v.color, night, v.parked, t, v.axis)
-      else car(g, v.gx, v.gy, v.dir, v.color, night, t, v.axis)
-    }
+  private drawVehicles(depthBase: number, list: VehicleDraw[], t: number, night: boolean): void {
+    for (const v of list) this.vehicleSprite(depthBase, v, t, night)
   }
 
   /** North/west ring traffic + pedestrians, under the mid occluders. */
   private drawFarLife(g: Phaser.GameObjects.Graphics, t: number, night: boolean): void {
-    this.drawVehicles(g, this.collectVehicles(true, false), t, night)
+    this.drawVehicles(2, this.collectVehicles(true, false), t, night)
     for (let i = 0; i < 6; i++) {
       const gx = ((t * (0.5 + (i % 3) * 0.13) + i * 13.7) % 92) - 34
       const gy1 = i % 2 ? -16.6 : -24.9
       if (this.inView(px(gx, gy1), py(gx, gy1))) {
-        person(g, gx, gy1, SHIRTS[(i + 2) % SHIRTS.length] ?? 0x6a7a4a,
+        this.personSprite(2, gx, gy1, SHIRTS[(i + 2) % SHIRTS.length] ?? 0x6a7a4a,
           { walk: t * 7 + i * 1.9, scale: 0.92, facing: 1, light: this.lightF,
             hijab: i % 3 === 0 ? 0x8a6a8e : undefined, peci: i % 4 === 2 })
       }
       const gy = ((t * (0.55 + i * 0.1) + i * 11.3) % 84) - 30
       const gx2 = i % 2 ? -18.45 : -25.75
       if (this.inView(px(gx2, gy), py(gx2, gy))) {
-        person(g, gx2, gy, SHIRTS[(i + 4) % SHIRTS.length] ?? 0x6a7a4a,
+        this.personSprite(2, gx2, gy, SHIRTS[(i + 4) % SHIRTS.length] ?? 0x6a7a4a,
           { walk: t * 7.2 + i * 2.3, scale: 0.92, facing: i % 2 ? -1 : 1, light: this.lightF,
             hijab: i % 3 === 1 ? 0x4a7a72 : undefined })
       }
@@ -1181,7 +1359,7 @@ export class WarungScene extends Phaser.Scene {
       const [gx, gy] = this.queuePos(i)
       if (!this.inView(px(gx, gy), py(gx, gy))) continue
       const variant = customer.id
-      person(g, gx, gy, SHIRTS[variant % SHIRTS.length] ?? 0x7a4f9e, {
+      this.personSprite(3.1, gx, gy, SHIRTS[variant % SHIRTS.length] ?? 0x7a4f9e, {
         bob: Math.sin(t * 3.2 + i * 1.7) * 1.8,
         hijab: variant % 3 === 0 ? [0x8a6a8e, 0x4a7a72, 0xb0707e][variant % 3] : undefined,
         peci: variant % 5 === 2, cap: variant % 5 === 4 ? 0x4a6a82 : undefined,
@@ -1199,7 +1377,7 @@ export class WarungScene extends Phaser.Scene {
       const gx = ((t * (0.5 + (i % 3) * 0.14) + i * 8.9) % 92) - 34
       const gy = i % 2 ? 13.35 : 5.95
       if (!this.inView(px(gx, gy), py(gx, gy))) continue
-      person(g, gx, gy, SHIRTS[(i + 3) % SHIRTS.length] ?? 0x6a7a4a,
+      this.personSprite(3.1, gx, gy, SHIRTS[(i + 3) % SHIRTS.length] ?? 0x6a7a4a,
         { walk: t * 7 + i * 2.1, scale: 0.92, facing: 1, light: this.lightF,
           hijab: i % 3 === 0 ? 0x4a7a72 : undefined, peci: i % 4 === 1, cap: i % 4 === 3 ? 0x94586a : undefined })
     }
@@ -1207,7 +1385,7 @@ export class WarungScene extends Phaser.Scene {
       const gy = ((t * (0.55 + i * 0.11) + i * 12.7) % 84) - 30
       const gx = i % 2 ? 21.15 : 13.85
       if (!this.inView(px(gx, gy), py(gx, gy))) continue
-      person(g, gx, gy, SHIRTS[(i + 1) % SHIRTS.length] ?? 0x6a7a4a,
+      this.personSprite(3.1, gx, gy, SHIRTS[(i + 1) % SHIRTS.length] ?? 0x6a7a4a,
         { walk: t * 7.4 + i * 1.7, scale: 0.92, facing: i % 2 ? -1 : 1, light: this.lightF,
           hijab: i % 3 === 1 ? 0x8a6a8e : undefined })
     }
@@ -1215,14 +1393,14 @@ export class WarungScene extends Phaser.Scene {
       const gx = ((t * (0.45 + (i % 3) * 0.12) + i * 14.3) % 92) - 34
       const gy = i % 2 ? 27.35 : 39.05
       if (!this.inView(px(gx, gy), py(gx, gy))) continue
-      person(g, gx, gy, SHIRTS[(i + 1) % SHIRTS.length] ?? 0x6a7a4a,
+      this.personSprite(3.1, gx, gy, SHIRTS[(i + 1) % SHIRTS.length] ?? 0x6a7a4a,
         { walk: t * 6.8 + i * 2.7, scale: 0.92, facing: 1, light: this.lightF,
           hijab: i % 3 === 2 ? 0xb0707e : undefined, peci: i % 4 === 0 })
     }
     // Vehicles: one lane per direction with follow gaps and perempatan
     // yielding (traffic.ts), drawn back-to-front by iso depth so a nearer
     // vehicle occludes a farther one instead of painting over it.
-    this.drawVehicles(g, this.collectVehicles(false, true), t, night)
+    this.drawVehicles(3.1, this.collectVehicles(false, true), t, night)
   }
 
   queuePos(i: number): [number, number] {

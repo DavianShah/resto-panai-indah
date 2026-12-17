@@ -13,9 +13,11 @@ import { WarungScene } from './warung-scene'
  * DPR cap: at most 2, and at most ~4.2M backing pixels total, so a
  * big retina desktop does not pay full 2x fill-rate for a 2D scene.
  */
+let dprStep = 0 // adaptive quality steps from the scene (0=full)
 function renderDpr(cssW: number, cssH: number): number {
   const areaCap = Math.sqrt(4_200_000 / Math.max(1, cssW * cssH))
-  return Math.max(1, Math.min(window.devicePixelRatio || 1, 2, areaCap))
+  const stepCap = [2, 1.6, 1.3][dprStep] ?? 1.3
+  return Math.max(1, Math.min(window.devicePixelRatio || 1, stepCap, areaCap))
 }
 
 export function GameCanvas() {
@@ -60,10 +62,17 @@ export function GameCanvas() {
     const onWindowResize = () => applySize(el.clientWidth, el.clientHeight)
     window.addEventListener('resize', onWindowResize)
     window.addEventListener('orientationchange', onWindowResize)
+    const onDprStep = (e: Event) => {
+      dprStep = (e as CustomEvent<number>).detail
+      lastW = 0; lastH = 0 // force re-apply at the new cap
+      applySize(el.clientWidth, el.clientHeight)
+    }
+    window.addEventListener('resto-dpr', onDprStep)
     return () => {
       observer.disconnect()
       window.removeEventListener('resize', onWindowResize)
       window.removeEventListener('orientationchange', onWindowResize)
+      window.removeEventListener('resto-dpr', onDprStep)
       game.destroy(true)
     }
   }, [])

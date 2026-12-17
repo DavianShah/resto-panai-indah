@@ -863,7 +863,7 @@ function drawScaffold(g: Phaser.GameObjects.Graphics, b: BSpec, night: boolean):
   box(g, b.x1 - 1.0, b.y1 + 0.45, b.x1 - 0.25, b.y1 + 0.9, 0, 18, shade(0xb08954, t))
 }
 
-export function drawCity(g: Phaser.GameObjects.Graphics, phase: 'day' | 'dawn' | 'night', bounds?: Bounds, branches?: BranchStatusMap, sidePlots?: SidePlotStatusMap): CityLabel[] {
+export function drawCity(g: Phaser.GameObjects.Graphics, phase: 'day' | 'dawn' | 'night', bounds?: Bounds, branches?: BranchStatusMap, sidePlots?: SidePlotStatusMap, detail = true): CityLabel[] {
   const night = phase === 'night'
   const rand = rng(20261216)
   const GX0 = GRID.x0; const GX1 = GRID.x1; const GY0 = GRID.y0; const GY1 = GRID.y1
@@ -919,9 +919,23 @@ export function drawCity(g: Phaser.GameObjects.Graphics, phase: 'day' | 'dawn' |
     slab(g, GX0 - len, 22.9, GX0, 26.9, 0.25, riverCol, a) // river west
     slab(g, GX1, 22.9, GX1 + len, 26.9, 0.25, riverCol, a) // river east
   }
-  // ground + checker (filtered per chunk)
+  // ground + checker (filtered per chunk; loop only the grid range
+  // the chunk bounds can touch — the full grid is 132x118=15.6k
+  // iterations per chunk bake, most of them discarded)
   slab(g, GX0, GY0, GX1, GY1, 0, night ? 0x2a4a2e : 0x69b84a)
-  for (let gx = GX0; gx < GX1; gx++) for (let gy = GY0; gy < GY1; gy++) {
+  let cgx0 = GX0; let cgx1 = GX1; let cgy0 = GY0; let cgy1 = GY1
+  if (bounds) {
+    const inv = (x: number, y: number): [number, number] => [
+      ((x - 480) / 32 + (y - 64) / 16) / 2, ((y - 64) / 16 - (x - 480) / 32) / 2,
+    ]
+    const cs = [inv(bounds.x - 70, bounds.y - 70), inv(bounds.x + bounds.w + 70, bounds.y - 70),
+      inv(bounds.x - 70, bounds.y + bounds.h + 70), inv(bounds.x + bounds.w + 70, bounds.y + bounds.h + 70)]
+    cgx0 = Math.max(GX0, Math.floor(Math.min(...cs.map((c) => c[0]))))
+    cgx1 = Math.min(GX1, Math.ceil(Math.max(...cs.map((c) => c[0]))))
+    cgy0 = Math.max(GY0, Math.floor(Math.min(...cs.map((c) => c[1]))))
+    cgy1 = Math.min(GY1, Math.ceil(Math.max(...cs.map((c) => c[1]))))
+  }
+  for (let gx = cgx0; gx < cgx1; gx++) for (let gy = cgy0; gy < cgy1; gy++) {
     if ((gx + gy) % 2 !== 0) continue
     if (!inBounds(bounds, px(gx + 0.5, gy + 0.5), py(gx + 0.5, gy + 0.5), 70)) continue
     slab(g, gx, gy, gx + 1, gy + 1, 0.4, night ? 0x315434 : 0x77c556)
@@ -1286,7 +1300,8 @@ export function drawCity(g: Phaser.GameObjects.Graphics, phase: 'day' | 'dawn' |
     if (!inBounds(bounds, px(parked.gx, parked.gy), py(parked.gx, parked.gy), 180)) continue
     car(g, parked.gx, parked.gy, parked.dir, parked.color, night)
   }
-  drawDisorder(g, night, bounds)
+  // City-wide zoom: disorder clutter is sub-pixel, skip its bake cost.
+  if (detail) drawDisorder(g, night, bounds)
   // warm hazy grade like the reference photos (terracotta roofs, golden light)
   if (phase === 'day') { g.fillStyle(0xf6b86a, 0.055); g.fillRect(WORLD.x, WORLD.y, WORLD.w, WORLD.h) }
   if (phase === 'dawn') { g.fillStyle(0xf6a85a, 0.16); g.fillRect(WORLD.x, WORLD.y, WORLD.w, WORLD.h) }

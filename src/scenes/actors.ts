@@ -14,7 +14,7 @@ export interface PersonOpts {
   hijab?: number | undefined; peci?: boolean; cap?: number | undefined; apron?: boolean
   pants?: number; walk?: number; facing?: 1 | -1; light?: number
 }
-const SKINS = [0xc98a5a, 0xb87a4e, 0xa86a42, 0xd69a68]
+export const SKINS = [0xc98a5a, 0xb87a4e, 0xa86a42, 0xd69a68]
 export const SHIRTS = [0x8a6a8e, 0x4a7a72, 0xb0704a, 0x6a7a4a, 0x94586a, 0x4a6a82, 0xb89a4a, 0x7a7a72]
 export const PANTS = [0x3d4450, 0x4a4038, 0x2e3a4a, 0x5a5248, 0x37424a]
 
