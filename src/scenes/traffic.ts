@@ -115,22 +115,23 @@ function vehicle(lane: string, kind: VehicleKind, color: number, s: number, crui
 export function createTraffic(): TrafficState {
   return {
     claims: {},
+    // At most two per lane. Each vehicle is a baked sprite plus one
+    // per-frame depth sort, and the lanes are long: three or four bunched
+    // up on one road (3 bikes + a car) cost real frame time and read as
+    // congestion, not life. Two keeps every road occupied and the street
+    // calm.
     vehicles: [
-      // Eastbound (gy 8.7): spaced out on the 53-tile loop.
+      // Main road eastbound / westbound.
       vehicle('east', 'car', 0x94586a, 2, 2.5),
-      vehicle('east', 'bike', 0x9e4a3a, 19, 3.1),
-      vehicle('east', 'bike', 0xb89a4a, 38, 2.9),
-      vehicle('east', 'car', 0x6a7a4a, 47, 2.4),
-      // Westbound (gy 10.6).
+      vehicle('east', 'bike', 0x9e4a3a, 28, 3.1),
       vehicle('west', 'car', 0xc9ced4, 4, 2.4),
-      vehicle('west', 'bike', 0x4a6a82, 28, 3.0),
-      vehicle('west', 'bike', 0x94586a, 44, 2.8),
-      // Cross road, car + bike each way.
+      vehicle('west', 'bike', 0x4a6a82, 30, 3.0),
+      // Cross road.
       vehicle('south', 'car', 0x4a7a72, 6, 2.6),
-      vehicle('south', 'bike', 0xb89a4a, 34, 3.0),
+      vehicle('south', 'bike', 0xb89a4a, 40, 3.0),
       vehicle('north', 'car', 0xb0704a, 32, 2.5),
       vehicle('north', 'bike', 0x2e6a62, 8, 2.9),
-      // West cross street, north + south ring roads.
+      // West cross street + ring roads.
       vehicle('westSouth', 'bike', 0x4a7a72, 14, 3.0),
       vehicle('westSouth', 'car', 0xc9ced4, 52, 2.5),
       vehicle('westNorth', 'car', 0x94586a, 24, 2.4),
@@ -145,10 +146,9 @@ export function createTraffic(): TrafficState {
       vehicle('southWest', 'car', 0xc9ced4, 74, 2.4),
       // Riverside road along the north bank.
       vehicle('riverEast', 'bike', 0x2e6a62, 21, 2.9),
-      vehicle('riverEast', 'car', 0xc9ced4, 44, 2.3),
-      vehicle('riverEast', 'bike', 0x9e4a3a, 72, 3.0),
+      vehicle('riverEast', 'car', 0xc9ced4, 60, 2.3),
       vehicle('riverWest', 'car', 0x6a7a4a, 26, 2.3),
-      vehicle('riverWest', 'bike', 0xb89a4a, 60, 2.9),
+      vehicle('riverWest', 'bike', 0xb89a4a, 70, 2.9),
     ],
   }
 }
