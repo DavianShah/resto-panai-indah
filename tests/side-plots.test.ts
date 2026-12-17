@@ -9,7 +9,7 @@ describe('side plots (bangunan sebelah)', () => {
     const rich = { ...s, level: 6 }
     const r = T.buySidePlot(rich, 'rumahUni')
     expect(r.error).toBeUndefined()
-    expect(r.state.cash).toBe(s.cash - 8_000_000)
+    expect(r.state.cash).toBe(s.cash - 10_000_000)
     expect(r.state.sidePlots.rumahUni.status).toBe('building')
     expect(T.buySidePlot(r.state, 'rumahUni').error).toBeTruthy()
     expect(T.buySidePlot({ ...rich, cash: 1_000_000 }, 'kosPutra').error).toContain('Kas')

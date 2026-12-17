@@ -104,8 +104,8 @@ export const TYCOON = {
   // Bangunan persis di samping resto (barat RUMAH UNI, timur KOS
   // PUTRA): dibeli -> renovasi -> teras meja luar menyatu dgn resto.
   sidePlots: {
-    rumahUni: { name: 'Rumah Uni (sebelah barat)', short: 'RUMAH UNI', cost: 8_000_000, buildDays: 3, capacity: 8, incomePerDay: 90_000, upkeep: 250_000, minLevel: 3, value: 11_000_000 },
-    kosPutra: { name: 'Kos Putra (sebelah timur)', short: 'KOS PUTRA', cost: 14_000_000, buildDays: 4, capacity: 12, incomePerDay: 140_000, upkeep: 400_000, minLevel: 5, value: 19_000_000 },
+    rumahUni: { name: 'Rumah Uni (sebelah barat)', short: 'RUMAH UNI', cost: 10_000_000, buildDays: 3, capacity: 8, incomePerDay: 90_000, upkeep: 250_000, minLevel: 3, value: 11_000_000 },
+    kosPutra: { name: 'Kos Putra (sebelah timur)', short: 'KOS PUTRA', cost: 17_000_000, buildDays: 4, capacity: 12, incomePerDay: 140_000, upkeep: 400_000, minLevel: 5, value: 19_000_000 },
   },
   stockAlert: { sajianLow: 10, bahanLow: 20, bahanEmpty: 5 },
   facilities: {
