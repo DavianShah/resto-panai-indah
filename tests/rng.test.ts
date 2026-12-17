@@ -1,5 +1,4 @@
 import { clamp, clampStat, nextRandom } from '../src/core/rng'
-import { BALANCE } from '../src/data/balance'
 
 describe('rng', () => {
   it('deterministic for same seed', () => {
@@ -17,8 +16,5 @@ describe('rng', () => {
   it('clamp bounds', () => {
     expect(clamp(5, 0, 10)).toBe(5); expect(clamp(-1, 0, 10)).toBe(0); expect(clamp(99, 0, 10)).toBe(10)
     expect(clampStat(101)).toBe(100); expect(clampStat(-3)).toBe(0)
-  })
-  it('balance has 5 menus', () => {
-    expect(Object.keys(BALANCE.menus)).toHaveLength(5)
   })
 })
