@@ -352,9 +352,12 @@ export class WarungScene extends Phaser.Scene {
     const perfT0 = performance.now()
     const store = useGameStore.getState()
     if (store.minigameMenu && this.marker && !this.minigameDone) {
+      // Timeout only after the marker has had a full run: it is a
+      // 5s window, not an instant fail, and the score still comes from
+      // where the marker is when time runs out.
       if (performance.now() - this.minigameStartedAt > 5000) {
         this.minigameDone = true
-        store.finishMinigame(4)
+        this.stopMinigame()
       } else {
         const difficulty = TYCOON.menu.dishes[store.minigameMenu as DishId]?.difficulty ?? 2
         this.markerX += this.markerDir * (0.42 + difficulty * 0.09) * (delta / 1000) * 480
