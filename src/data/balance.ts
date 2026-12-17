@@ -2,6 +2,10 @@ export const TYCOON = {
   startCash: 15_000_000,
   startReputation: 45,
   minutesPerDay: 1440,
+  // Game minutes per real second at x1. One day therefore lasts
+  // minutesPerDay / minutesPerSecond / 60 = 2 minutes of real time, and
+  // the dusk ramp (120 game minutes) takes 10 seconds instead of 5.
+  minutesPerSecond: 12,
   daysPerMonth: 30,
   baseCapacity: 8,
   xpForLevel: (level: number) => Math.round(60 * Math.pow(level, 1.5)),

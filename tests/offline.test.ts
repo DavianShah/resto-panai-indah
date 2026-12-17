@@ -23,7 +23,7 @@ describe('applyOffline', () => {
   it('one hour away advances 30 game days at the offline rate', () => {
     const g = base()
     const r = T.applyOffline(g, 3600)
-    const gameMinutes = 3600 * 24 * TYCOON.offlineRate
+    const gameMinutes = 3600 * TYCOON.minutesPerSecond * TYCOON.offlineRate
     expect(r.state.totalDays).toBe(Math.floor(gameMinutes / TYCOON.minutesPerDay))
     expect(r.events[0]).toMatch(/Selama kamu pergi/)
   })
@@ -31,7 +31,7 @@ describe('applyOffline', () => {
   it('credits less than the same time played at full speed', () => {
     const g = base()
     const offline = T.applyOffline(g, 3600).state
-    const online = T.tick(g, 3600 * 24).state
+    const online = T.tick(g, 3600 * TYCOON.minutesPerSecond).state
     expect(offline.totalDays).toBeLessThan(online.totalDays)
   })
 

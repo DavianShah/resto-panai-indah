@@ -135,7 +135,7 @@ export const useGameStore = create<Store>((set, get) => {
       while (left > 0.001) {
         const slice = Math.min(left, 5)
         left -= slice
-        const r = T.tick(state, slice * 24 * speed)
+        const r = T.tick(state, slice * TYCOON.minutesPerSecond * speed)
         state = r.state
         for (const e of r.events.slice(0, 2)) get().toast(e)
       }

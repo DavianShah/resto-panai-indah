@@ -557,8 +557,9 @@ export function cookDish(input: TycoonState, id: DishId, score: number): TResult
 export function applyOffline(input: TycoonState, elapsedSeconds: number): TResult {
   const capped = Math.min(elapsedSeconds, TYCOON.offlineCapHours * 3600)
   if (capped < 120) return ok(clone(input))
-  // 1 real second = 24 game minutes at x1; offline earns at reduced rate, construction progresses via days
-  const gameMinutes = capped * 24 * TYCOON.offlineRate
+  // Same clock as live play (minutesPerSecond), at the offline rate;
+  // construction progresses via days.
+  const gameMinutes = capped * TYCOON.minutesPerSecond * TYCOON.offlineRate
   const r = tick(input, gameMinutes)
   const earned = Math.max(0, Math.round(r.state.collectable - input.collectable))
   return ok(r.state, [`Selama kamu pergi, kas terkumpul ±Rp${earned.toLocaleString('id-ID')}`, ...r.events])
