@@ -15,6 +15,10 @@ export const tycoonSchema = z.object({
   regulars: z.array(candidate.extend({ happiness: stat, daysWithUs: z.number().int().min(0) })),
   nextId: z.number().int().min(1),
   ads: z.record(z.string(), z.number().optional()),
+  noti: z.array(z.object({
+    id: z.string(), key: z.string(), kind: z.string(), tone: z.string(), title: z.string(),
+    body: z.string(), day: z.number(), read: z.boolean(),
+  })).optional(),
   built: z.array(z.string()), constructions: z.array(z.object({ id: z.string(), daysLeft: z.number() })),
   workers: z.number().int().min(1),
   branches: z.array(z.object({ id: z.string(), status: z.enum(['broken', 'building', 'open']), daysLeft: z.number() })).optional(),

@@ -5,8 +5,9 @@ import { browserStorage, loadGame, loadSettings, parseSave, saveGame, saveSettin
 import type { Settings } from '../data/schema'
 import { playSfx } from '../ui/audio'
 import type { Speed } from '../core/time-scale'
+import { makeNoti, markRead, notiId, pushNoti, pruneRead, type Noti, type NotiKind, type NotiTone } from '../core/notifications'
 
-export type Panel = 'none' | 'dishes' | 'candidates' | 'missions' | 'assets' | 'finance' | 'shop' | 'loans' | 'invest' | 'jobs' | 'messages' | 'menu' | 'map'
+export type Panel = 'none' | 'dishes' | 'candidates' | 'missions' | 'assets' | 'finance' | 'shop' | 'loans' | 'invest' | 'jobs' | 'messages' | 'menu' | 'map' | 'noti'
 interface Store {
   screen: 'title' | 'game'
   game: T.TycoonState | null
@@ -14,6 +15,7 @@ interface Store {
   toasts: { id: number; text: string }[]
   paused: boolean
   speed: Speed
+  noti: Noti[]
   minigame: 'marker' | 'sort' | 'cook' | null
   settings: Settings
   hasSave: boolean
@@ -22,6 +24,7 @@ interface Store {
   setPanel: (p: Panel) => void
   setSpeed: (s: 0.5 | 1 | 2) => void
   setPaused: (p: boolean) => void
+  readNoti: (id?: string) => void
   toast: (text: string) => void
   apply: (r: T.TResult) => void
   newGame: (name: string) => void
@@ -53,42 +56,68 @@ let saveCounter = 0
 let autoContinued = false
 // Stock-alert crossing tracker: toast only when a dish ENTERS a
 // low/empty state (not every tick while it stays low).
-let prevAlertKeys = new Set<string>()
 const alertKey = (a: T.StockAlert) => `${a.dish}:${a.kind}:${a.level}`
 export const useGameStore = create<Store>((set, get) => {
   const persist = (game: T.TycoonState) => {
     const st = browserStorage(); if (!st) { set({ saveWarning: true }); return }
-    if (saveGame(st, game)) set({ saveWarning: false, savedAt: Date.now() })
+    // The inbox lives in the store but is saved with the game, so a read
+    // notification stays read across reloads instead of coming back.
+    const saved = { ...game, noti: get().noti }
+    if (saveGame(st, saved)) set({ saveWarning: false, savedAt: Date.now() })
     else set({ saveWarning: true })
   }
-  const checkStockAlerts = (g: T.TycoonState, force = false) => {
+  let notiSeq = 0
+  // One entry per event, kept until read. The key makes repeats a no-op, so
+  // an alert that stays low for days does not flood the inbox.
+  const notify = (n: { key: string; kind: NotiKind; tone: NotiTone; title: string; body: string }) => {
+    const g = get().game
+    const existing = get().noti
+    const made = makeNoti({ ...n, id: notiId(g?.totalDays ?? 0, ++notiSeq), day: g?.totalDays ?? 0 }, existing)
+    if (!made) return
+    set({ noti: pushNoti(existing, made) })
+    if (get().settings.sfx) playSfx('notify')
+  }
+  const checkStockAlerts = (g: T.TycoonState) => {
     const alerts = T.stockAlerts(g)
-    const keys = new Set(alerts.map(alertKey))
-    const fresh = alerts.filter((a) => force || !prevAlertKeys.has(alertKey(a)))
-    prevAlertKeys = keys
-    // Empty first, max 2 toasts; the Menu badge carries the rest.
-    fresh.sort((a, b) => (a.level === 'empty' ? 0 : 1) - (b.level === 'empty' ? 0 : 1))
-    for (const a of fresh.slice(0, 2)) get().toast(T.stockAlertText(a))
+    // Empty first: an empty shelf matters more than a low one.
+    alerts.sort((a, b) => (a.level === 'empty' ? 0 : 1) - (b.level === 'empty' ? 0 : 1))
+    for (const a of alerts) notify({ key: alertKey(a), kind: 'stock', tone: 'warn', title: T.stockAlertText(a), body: 'Buka Menu untuk masak atau beli bahan.' })
+  }
+  // Game events are free text; classify by what actually happened.
+  const notifyEvents = (events: string[]) => {
+    for (const e of events) {
+      const kind: NotiKind = /Kecurian|tagihan|Tutup buku|rugi/i.test(e) ? 'money'
+        : /buka!|selesai!|Buka|Cabang/i.test(e) ? 'build'
+          : /Pelanggan|datang|langganan|Pesan|pesan/i.test(e) ? 'order'
+            : /staf|Staff|Kasir|juru masak|Satpam/i.test(e) ? 'staff' : 'event'
+      const tone: NotiTone = /Kecurian|rugi|tagihan/i.test(e) ? 'warn' : /untung|buka!|selesai!|Bayar|langganan/i.test(e) ? 'good' : 'info'
+      notify({ key: 'ev:' + e.replace(/\d+/g, '#'), kind, tone, title: e, body: '' })
+    }
   }
   const apply = (r: T.TResult) => {
     if (r.error) { get().toast(r.error); playSfx('fail'); return }
     set({ game: r.state })
     checkStockAlerts(r.state)
+    notifyEvents(r.events)
     for (const e of r.events.slice(0, 3)) get().toast(e)
     if (r.events.length) playSfx('coin')
     persist(r.state)
   }
   const act = (fn: (g: T.TycoonState) => T.TResult) => () => { const g = get().game; if (g) apply(fn(g)) }
   return {
-    screen: 'title', game: null, panel: 'none', toasts: [], paused: false, speed: 1,
+    screen: 'title', game: null, panel: 'none', toasts: [], paused: false, speed: 1, noti: [],
     minigame: null, settings: loadSettings(browserStorage()), hasSave: false, saveWarning: false, savedAt: 0,
     minigameMenu: null, cookDishId: null,
     setPanel: (panel) => set({ panel }),
     setSpeed: (speed) => set({ speed }),
     setPaused: (paused) => set({ paused }),
+    // Persist right away: reading is not a game action, so without this the
+    // read flag only reached the save on the next tick/action - or never, if
+    // the player closed the page from the inbox.
+    readNoti: (id) => { set((s) => ({ noti: markRead(s.noti, id) })); const g = get().game; if (g) persist(g) },
     toast: (text) => { const id = ++toastId; set((s) => ({ toasts: [...s.toasts.slice(-2), { id, text }] })); setTimeout(() => set((s) => ({ toasts: s.toasts.filter((t) => t.id !== id) })), 2600) },
     apply,
-    newGame: (name) => { const g = T.newTycoon(name, Math.floor(Math.random() * 1e9)); prevAlertKeys = new Set(T.stockAlerts(g).map(alertKey)); set({ game: g, screen: 'game', panel: 'candidates' }); persist(g); get().toast('Selamat datang di Resto Panai Indah! Terima pelanggan pertamamu.') },
+    newGame: (name) => { const g = T.newTycoon(name, Math.floor(Math.random() * 1e9)); set({ game: g, screen: 'game', panel: 'candidates', noti: [] }); persist(g); get().toast('Selamat datang di Resto Panai Indah! Terima pelanggan pertamamu.') },
     continueGame: () => {
       const st = browserStorage(); if (!st) return
       const r = loadGame(st)
@@ -109,8 +138,12 @@ export const useGameStore = create<Store>((set, get) => {
       // login calendar
       const today = new Date().toISOString().slice(0, 10)
       if (!g.loginDays.includes(today)) g = { ...g, loginDays: [...g.loginDays, today] }
-      set({ game: g, screen: 'game' }); persist(g)
-      checkStockAlerts(g, true)
+      // The inbox rides along in the save, so read stays read and unread
+      // survives a reload instead of coming back as a new toast.
+      const saved = Array.isArray(g.noti) ? pruneRead(g.noti) : []
+      set({ game: g, screen: 'game', noti: saved })
+      persist(g)
+      checkStockAlerts(g)
     },
     // Returning player: a valid save goes straight into the game,
     // no name/title gate. New players (no save) see the title.
@@ -138,6 +171,7 @@ export const useGameStore = create<Store>((set, get) => {
         left -= slice
         const r = T.tick(state, slice * TYCOON.minutesPerSecond * speed)
         state = r.state
+        notifyEvents(r.events)
         for (const e of r.events.slice(0, 2)) get().toast(e)
       }
       set({ game: state })
@@ -197,7 +231,7 @@ export const useGameStore = create<Store>((set, get) => {
       set({ game: next }); persist(next); get().toast(`Bonus login hari ke-${next.loginClaimed}: +Rp${reward.toLocaleString('id-ID')}`)
     },
     exportSave: () => { const g = get().game; return g ? serializeSave(g) : null },
-    importSave: (text) => { const r = parseSave(text); if (!r.state) { get().toast(r.error ?? 'Import gagal.'); return } set({ game: r.state, screen: 'game' }); persist(r.state); checkStockAlerts(r.state, true); get().toast('Save berhasil diimpor.') },
+    importSave: (text) => { const r = parseSave(text); if (!r.state) { get().toast(r.error ?? 'Import gagal.'); return } set({ game: r.state, screen: 'game' }); persist(r.state); checkStockAlerts(r.state); get().toast('Save berhasil diimpor.') },
     setSettings: (settings) => { set({ settings }); const st = browserStorage(); if (st) saveSettings(st, settings) },
     refreshHasSave: () => { const st = browserStorage(); set({ hasSave: !!st && !!(st.getItem('resto.save.v3') ?? st.getItem('resto.save.v2') ?? st.getItem('warung.save')) }) },
   }

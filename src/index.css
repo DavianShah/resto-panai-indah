@@ -115,6 +115,28 @@ svg.icon { width: 21px; height: 21px; flex: none; }
 .pill-stats > span.clock i { font-style: normal; font-size: 10px; font-weight: 700; text-transform: uppercase; letter-spacing: .07em; color: var(--ink-3); }
 .pill-stats > span.clock small { order: -1; }
 .gold { color: var(--accent-dark); } .debt { color: var(--danger); }
+/* Bell next to the stats bar: same visual weight as the other pills. */
+.noti-btn { position: relative; display: inline-flex; align-items: center; justify-content: center;
+  width: 34px; height: 34px; border-radius: 10px; background: var(--surface); color: var(--ink);
+  border: 1px solid var(--line); flex: none; }
+.noti-btn:hover { background: var(--accent-soft); }
+.noti-btn .icon { width: 18px; height: 18px; }
+.noti-btn .badge { top: -6px; right: -6px; }
+.noti-list { display: flex; flex-direction: column; gap: 8px; margin-top: 10px; }
+/* One row per notification: unread keeps a dot and full ink, read fades back
+   so the list shows what is new at a glance. */
+.noti-item { display: flex; align-items: flex-start; gap: 10px; width: 100%; text-align: left;
+  padding: 10px 12px; border-radius: 12px; border: 1px solid var(--line); background: var(--surface); color: var(--ink); }
+.noti-item.unread { border-color: var(--accent); background: color-mix(in srgb, var(--accent) 7%, var(--surface)); }
+.noti-item.read { opacity: .62; }
+.noti-item .noti-dot { width: 8px; height: 8px; border-radius: 999px; margin-top: 5px; flex: none; background: transparent; }
+.noti-item.unread .noti-dot { background: var(--accent); }
+.noti-item.tone-warn.unread .noti-dot { background: var(--danger); }
+.noti-item.tone-good.unread .noti-dot { background: var(--accent); }
+.noti-text { display: flex; flex-direction: column; gap: 2px; flex: 1; min-width: 0; font-size: 13px; line-height: 1.35; }
+.noti-text b { font-weight: 700; }
+.noti-text small { color: var(--ink-2); font-size: 12px; }
+.noti-day { color: var(--ink-3); font-size: 11px; flex: none; font-variant-numeric: tabular-nums; }
 .tips-pill {
   position: absolute; top: 84px; left: 50%; transform: translateX(-50%); z-index: 19;
   background: var(--surface-dark); color: #fff; backdrop-filter: blur(10px);

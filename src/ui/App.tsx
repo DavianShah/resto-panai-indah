@@ -56,6 +56,8 @@ function Hud() {
   const setPanel = useGameStore((s)=>s.setPanel); const collect = useGameStore((s)=>s.collect)
   const speed = useGameStore((s)=>s.speed); const setSpeed = useGameStore((s)=>s.setSpeed)
   const paused = useGameStore((s)=>s.paused); const setPaused = useGameStore((s)=>s.setPaused)
+  const noti = useGameStore((s)=>s.noti)
+  const unread = noti.reduce((a,n)=>a+(n.read?0:1),0)
   if (!g) return null
   const bills = monthlyBills(g).reduce((a,b)=>a+b.amount,0)
   const xpPct = Math.min(100, g.xp / TYCOON.xpForLevel(g.level) * 100)
@@ -81,6 +83,11 @@ function Hud() {
         <span><small>Tagihan</small>{rpShort(bills)}</span>
         <span><small>Bintang</small>{g.bintang}</span>
         <span><small>Energi</small>{g.energy}/3</span>
+        <button className="noti-btn" onClick={()=>setPanel(panel==='noti'?'none':'noti')}
+          aria-label={unread?`Notifikasi, ${unread} belum dibaca`:'Notifikasi'}>
+          <Icon name="bell"/>
+          {unread>0 && <em className="badge">{unread>9?'9+':unread}</em>}
+        </button>
       </div>
     </div>
     <div className="tips-pill">{nextGoal(g)}</div>
@@ -100,7 +107,7 @@ function Hud() {
     <div className="bottom-nav">
       {nav('none','home','Resto')}
       {nav('candidates','users','Calon', g.candidates.length)}
-      {nav('dishes','bowl','Menu', stockAlerts(g).length)}
+      {nav('dishes','bowl','Menu', stockAlerts(g).filter(a=>a.level==='empty').length)}
       {nav('assets','box','Aset')}
       {nav('finance','wallet','Keuangan')}
       <button className="nav-step" onClick={()=>setSpeed(nextSpeed(speed))} disabled={paused}
@@ -335,6 +342,24 @@ function Messages() {
     : <p>Belum ada pesan. Pelanggan akan chat sesekali.</p>}</div>
 }
 
+function NotiPanel() {
+  const noti = useGameStore((s)=>s.noti); const readNoti = useGameStore((s)=>s.readNoti)
+  const unread = noti.reduce((a,n)=>a+(n.read?0:1),0)
+  return <div className="panel"><h2>Notifikasi</h2>
+    <div className="row"><span className="grow">{unread?`${unread} belum dibaca`:'Semua sudah dibaca'}</span>
+      <button className="chip" disabled={!unread} onClick={()=>readNoti()}>Tandai semua dibaca</button></div>
+    {noti.length===0 && <p>Belum ada notifikasi. Stok habis, pelanggan datang, dan kejadian usaha akan muncul di sini.</p>}
+    <div className="noti-list">
+      {noti.map((n)=><button key={n.id} className={`noti-item ${n.read?'read':'unread'} tone-${n.tone}`}
+        onClick={()=>readNoti(n.id)} aria-label={`${n.title}${n.read?' (sudah dibaca)':' (belum dibaca)'}`}>
+        <span className="noti-dot" aria-hidden="true"/>
+        <span className="noti-text"><b>{n.title}</b>{n.body && <small>{n.body}</small>}</span>
+        <small className="noti-day">Hari {n.day+1}</small>
+      </button>)}
+    </div>
+  </div>
+}
+
 function MenuPanel() {
   const { exportSave, importSave, settings, setSettings, newGame } = useGameStore()
   const download = () => { const t=exportSave(); if(!t) return; const a=document.createElement('a'); a.href=URL.createObjectURL(new Blob([t],{type:'application/json'})); a.download='resto-panai-indah-save.json'; a.click() }
@@ -454,7 +479,7 @@ export function App() {
       {panel==='dishes' && <Dishes/>}{panel==='candidates' && <Candidates/>}{panel==='assets' && <Assets/>}{panel==='finance' && <Finance/>}
       {panel==='missions' && <Missions/>}{panel==='shop' && <Shop/>}{panel==='loans' && <Loans/>}
       {panel==='invest' && <Invest/>}{panel==='jobs' && <Jobs/>}{panel==='messages' && <Messages/>}
-      {panel==='menu' && <MenuPanel/>}{panel==='map' && <MapPanel/>}
+      {panel==='menu' && <MenuPanel/>}{panel==='map' && <MapPanel/>}{panel==='noti' && <NotiPanel/>}
     </div>}
     {minigame==='sort' && <SortGame/>}
     {minigame==='cook' && <CookGame/>}

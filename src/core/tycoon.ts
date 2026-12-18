@@ -1,3 +1,4 @@
+import type { Noti } from './notifications'
 import { TYCOON, type AdId, type BranchId, type DishId, type ExpansionId, type FacilityId, type GoodId, type SidePlotId, type StaffId } from '../data/balance'
 import { clamp, nextRandom } from './rng'
 
@@ -62,6 +63,8 @@ export interface TycoonState {
   priceLevel: number; collectable: number; soldTotal: number
   candidates: Candidate[]; regulars: Regular[]; nextId: number
   ads: Partial<Record<AdId, number>>; built: ExpansionId[]; constructions: Construction[]; workers: number
+  /** Notification inbox, newest first. Optional so old saves still load. */
+  noti?: Noti[]
   branches: BranchState[]
   sidePlots: Record<SidePlotId, SidePlotState>
   menu: Record<DishId, DishState>

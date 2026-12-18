@@ -21,6 +21,7 @@ const paths: Record<string, string> = {
   bowl: 'M4 12h16a8 8 0 0 1-16 0zM8 8c1-2 3-2 4 0M13 8c1-2 3-2 4 0M6 21h12',
   bolt: 'M13 2L5 13h5l-1 9 8-11h-5z',
   alert: 'M12 4l9 16H3zM12 10v4m0 3v.01',
+  bell: 'M18 9a6 6 0 1 0-12 0c0 5-2 6-2 6h16s-2-1-2-6M10.3 20a2 2 0 0 0 3.4 0',
   check: 'M4 12.5l5 5L20 6.5',
   close: 'M6 6l12 12M18 6L6 18',
 }
