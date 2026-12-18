@@ -164,42 +164,96 @@ function FlipGame({ speed, half, done, live, sfx }: Ctx) {
   </>)
 }
 
+// live() and sfx get a new identity on every parent render (the countdown
+// re-renders 10x a second), so any effect that lists them as a dependency
+// restarts its timer before it can fire - the minigame freezes. Keep them
+// in refs and depend only on real state.
+function useLatest<T>(v: T) {
+  const r = useRef(v); r.current = v
+  return r
+}
+
 /* Ayam Pop — steam vents whack */
 function SteamGame({ speed, done, live, sfx }: Ctx) {
-  const [active, setActive] = useState(0)
+  const VENTS = 6
+  // Escalating round: a vent opens, and the longer you survive the shorter
+  // the window (1100ms down to 380ms) so the last seconds are the tense
+  // ones instead of a flat metronome.
+  const WINDOW_START = 1100, WINDOW_END = 380
+  const [active, setActive] = useState(-1)
   const [hits, setHits] = useState(0)
-  const [spawns, setSpawns] = useState(1)
-  const stateRef = useRef({ hits: 0, spawns: 1, active: 0 })
-  useEffect(() => {
-    const id = setInterval(() => {
-      const next = Math.floor(Math.random() * 6)
-      stateRef.current.active = next; stateRef.current.spawns += 1
-      setActive(next); setSpawns(stateRef.current.spawns)
-      live(ratioScore(stateRef.current.hits / Math.max(1, stateRef.current.spawns - 1)))
-    }, 950 / speed)
-    return () => clearInterval(id)
-  }, [speed, live])
+  const [misses, setMisses] = useState(0)
+  const [combo, setCombo] = useState(0)
+  const st = useRef({ active: -1, hits: 0, misses: 0, combo: 0, best: 0, opened: 0, spawns: 0 })
+  const id = useRef<number | undefined>(undefined)
+  // live/sfx get a new identity on every parent render (the countdown
+  // re-renders 10x a second), so they must never be effect dependencies:
+  // that restarted the timer before it could ever fire.
+  const liveRef = useLatest(live)
+  const sfxRef = useLatest(sfx)
+  const speedRef = useLatest(speed)
+
+  const scoreNow = () => {
+    const s = st.current
+    // Reward the streak, not just the total: perfect play scores near 20.
+    const base = s.opened === 0 ? 0.5 : s.hits / s.opened
+    liveRef.current(clampScore(4 + base * 12 + Math.min(1, s.best / 8) * 4))
+  }
+
+  const open = useCallback(() => {
+    const s = st.current
+    s.spawns += 1
+    const t = Math.min(1, s.spawns / 22)
+    const windowMs = (WINDOW_START - (WINDOW_START - WINDOW_END) * t) / speedRef.current
+    let next = Math.floor(Math.random() * VENTS)
+    if (next === s.active) next = (next + 1 + Math.floor(Math.random() * (VENTS - 1))) % VENTS
+    s.active = next; s.opened += 1
+    setActive(next)
+    clearTimeout(id.current)
+    id.current = window.setTimeout(() => {
+      // Too slow: the vent closes on its own and the combo breaks.
+      if (st.current.active !== -1) {
+        st.current.active = -1; st.current.misses += 1; st.current.combo = 0
+        setActive(-1); setMisses(st.current.misses); setCombo(0)
+        if (sfxRef.current) playSfx('fail')
+        scoreNow()
+      }
+      open()
+    }, windowMs)
+  }, [])
+
+  useEffect(() => { open(); return () => clearTimeout(id.current) }, [open])
+
   const tap = useCallback((i: number) => {
-    if (i === stateRef.current.active) {
-      stateRef.current.hits += 1; setHits(stateRef.current.hits)
-      stateRef.current.active = -1; setActive(-1)
-      if (sfx) playSfx('plate')
-    } else if (sfx) playSfx('fail')
-    live(ratioScore(stateRef.current.hits / Math.max(1, stateRef.current.spawns)))
-  }, [live, sfx])
+    const s = st.current
+    if (i !== s.active) {
+      // Wrong vent: combo breaks, but it does not cost a "miss".
+      s.combo = 0; setCombo(0)
+      if (sfxRef.current) playSfx('fail')
+      return
+    }
+    clearTimeout(id.current)
+    s.active = -1; s.hits += 1; s.combo += 1; s.best = Math.max(s.best, s.combo)
+    setActive(-1); setHits(s.hits); setCombo(s.combo)
+    if (sfxRef.current) playSfx('plate')
+    scoreNow()
+    open()
+  }, [open])
+
   useKeys((code, down) => { if (down && code.startsWith('Digit')) tap(Number(code.slice(5)) - 1) })
   void done
+  const accuracy = st.current.opened ? Math.round((hits / Math.max(1, st.current.opened)) * 100) : 100
   return (<>
     <div className="cook-visual"><FoodArt name="ayam_pop" /></div>
     <div className="steam-grid">
-      {[0, 1, 2, 3, 4, 5].map((i) => (
+      {Array.from({ length: VENTS }, (_, i) => (
         <button key={i} className={`steam-vent ${i === active ? 'active' : ''}`} onClick={() => tap(i)}
           aria-label={`Katup uap ${i + 1}${i === active ? ' menyembur' : ''}`}>
           {i === active ? <FoodArt name="steam" className="steam-mark" /> : '·'}<small>{i + 1}</small>
         </button>
       ))}
     </div>
-    <p>Uap dilepas {hits}/{Math.max(0, spawns - 1)} · klik katup menyembur atau tombol 1–6</p>
+    <p>Uap dilepas {hits} · meleset {misses} · akurasi {accuracy}%{combo >= 3 ? ` · kombo x${combo}` : ''}</p>
   </>)
 }
 
@@ -219,7 +273,7 @@ function PourGame({ speed, half, done, live, sfx }: Ctx) {
       }
     }, 50)
     return () => clearInterval(id)
-  }, [speed, half, done, live])
+  }, [speed, half, done])
   const start = () => { holding.current = true; if (sfx) playSfx('click') }
   const stop = () => { if (!holding.current) return; holding.current = false; done(zoneScore(levelRef.current, target, half)) }
   useKeys((code, down) => { if (code === 'Space') { if (down) start(); else stop() } })
@@ -247,7 +301,7 @@ function StirGame({ speed, live, sfx }: Ctx) {
     stats.current.total += 1
     if (diff < 0.6) stats.current.inZone += 1
     live(ratioScore(stats.current.inZone / Math.max(1, stats.current.total)))
-  }, [t, spoon, target, live])
+  }, [t, spoon, target])
   const onMove = (e: React.PointerEvent<HTMLDivElement>) => {
     const r = e.currentTarget.getBoundingClientRect()
     setSpoon(Math.atan2(e.clientY - (r.top + r.height / 2), e.clientX - (r.left + r.width / 2)))
@@ -274,7 +328,9 @@ function BalanceGame({ done, live, sfx }: Ctx) {
   const targets = [72, 45, 62]
   const [vals, setVals] = useState([30, 75, 35])
   const labels = ['Santan', 'Asam kandis', 'Cabai'] as const
-  useEffect(() => { live(balanceScore(vals, targets)) }, [vals, live])
+  // live is unstable (new identity each parent render); depending on it
+  // would re-run this on every countdown tick for no benefit.
+  useEffect(() => { live(balanceScore(vals, targets)) }, [vals])
   return (<>
     <div className="cook-visual"><FoodArt name="gulai_ikan" /></div>
     {labels.map((label, i) => (
@@ -306,7 +362,7 @@ function WhiskGame({ speed, done, live, sfx }: Ctx) {
       live(frothScore(frothRef.current, target, overflow.current))
     }, 100)
     return () => clearInterval(id)
-  }, [speed, live])
+  }, [speed])
   const tap = useCallback((s: 'A' | 'D') => {
     const good = s === side
     frothRef.current += good ? 0.055 : 0.018
@@ -389,7 +445,7 @@ function GrillGame({ speed, half, done, live, sfx }: Ctx) {
     const doneScores = lockedRef.current.filter((s): s is number => s !== null)
     if (doneScores.length) live(roundsScore(doneScores))
     if (doneScores.length >= 3) done(roundsScore(doneScores))
-  }, [t, levels, done, live])
+  }, [t, levels, done])
   const flip = useCallback((i: number) => {
     if (lockedRef.current[i] !== null) return
     const lv = Math.min(1, t * (rates[i] ?? 0.1) * speed)
@@ -455,7 +511,7 @@ function SequenceGame({ speed, done, live, sfx }: Ctx) {
       if (sfx) playSfx('fail')
       live(sequenceScore(picked, seq.length, wrong + 1))
     }
-  }, [phase, seq, picked, wrong, done, live, sfx])
+  }, [phase, seq, picked, wrong, done, sfx])
   useKeys((code, down) => { if (down && code.startsWith('Digit')) pick(Number(code.slice(5)) - 1) })
   const showing = phase === 'show' && showIdx > 0 && showIdx <= seq.length ? seq[showIdx - 1] : -1
   return (<>
