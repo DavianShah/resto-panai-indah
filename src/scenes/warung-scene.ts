@@ -15,6 +15,7 @@ import { drawSkylineTile, skylineLayout, type SkylineLayout } from './skyline'
 import { BRANCH_PLOTS } from './branch-art'
 import { drawGonjongRoof } from './building-art'
 import { darknessAt, warmthAt, minutesToBoundary } from './daylight'
+import { timeScale } from '../core/time-scale'
 
 const MENU_COLORS: Record<string, number> = Object.fromEntries(
   Object.entries(TYCOON.menu.dishes).map(([id, d]) => [id, d.color]),
@@ -94,6 +95,8 @@ export class WarungScene extends Phaser.Scene {
   private fadingImgs: { obj: Phaser.GameObjects.Image | Phaser.GameObjects.TileSprite; key: string; kind: 'sky' | 'tile' | 'chunk' | 'resto' | 'sign'; layout?: SkylineLayout }[] = []
   private fadingTexts: Phaser.GameObjects.Text[] = []
   private fadeStartAt = 0
+  // Accumulated world time: only advances while the game runs, scaled by speed.
+  private worldT = 0
   private fadeMs = PHASE_FADE_MS
   private gradeGfx: Phaser.GameObjects.Graphics | null = null
   private darkness = 0
@@ -392,8 +395,13 @@ export class WarungScene extends Phaser.Scene {
       this.tweens.add({ targets: txt, y: txt.y - 14, alpha: 0, duration: 1100, ease: 'Cubic.easeOut',
         onComplete: () => txt.destroy() })
     }
-    stepTraffic(this.traffic, delta / 1000)
-    this.draw(time / 1000, store.game, store.minigameMenu !== null)
+    // One clock for everything: pause freezes the world (people, traffic,
+    // steam, the day/night grade) and the speed buttons scale it, instead
+    // of only accelerating the game minute counter.
+    const speed = timeScale(store.paused, store.speed)
+    this.worldT += (delta / 1000) * speed
+    stepTraffic(this.traffic, (delta / 1000) * speed)
+    this.draw(this.worldT, store.game, store.minigameMenu !== null)
     this.syncLabels(store.game, store.minigameMenu)
     const perfMs = performance.now() - perfT0
     this.perfFrames++

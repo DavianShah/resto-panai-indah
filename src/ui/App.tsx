@@ -8,6 +8,7 @@ import { FoodArt, type FoodArtName } from './food-art'
 import { useModal } from './use-modal'
 import { CookGame } from './CookGames'
 import { COOK_GAMES } from '../core/cook-games'
+import { nextSpeed } from '../core/time-scale'
 
 export const rp = (n: number) => 'Rp' + Math.round(n).toLocaleString('id-ID')
 export const rpShort = (n: number) => n >= 1e9 ? `Rp${(n/1e9).toFixed(2).replace('.',',')}M` : n >= 1e6 ? `Rp${(n/1e6).toFixed(1).replace('.',',')}jt` : n >= 1e3 ? `Rp${Math.round(n/1e3)}rb` : rp(n)
@@ -102,7 +103,8 @@ function Hud() {
       {nav('dishes','bowl','Menu', stockAlerts(g).length)}
       {nav('assets','box','Aset')}
       {nav('finance','wallet','Keuangan')}
-      <button className="nav-step" onClick={()=>setSpeed(speed===1?3:speed===3?10:1)}><Icon name="fast"/><small>x{speed}</small></button>
+      <button className="nav-step" onClick={()=>setSpeed(nextSpeed(speed))} disabled={paused}
+        aria-label={`Kecepatan waktu x${speed}`}><Icon name="fast"/><small>x{speed}</small></button>
       <button className="nav-step" onClick={()=>setPaused(!paused)}><Icon name={paused?'play':'pause'}/><small>{paused?'Jalan':'Jeda'}</small></button>
     </div>
   </>)

@@ -4,6 +4,7 @@ import { TYCOON, type AdId, type BranchId, type DishId, type ExpansionId, type F
 import { browserStorage, loadGame, loadSettings, parseSave, saveGame, saveSettings, serializeSave } from '../save/save'
 import type { Settings } from '../data/schema'
 import { playSfx } from '../ui/audio'
+import type { Speed } from '../core/time-scale'
 
 export type Panel = 'none' | 'dishes' | 'candidates' | 'missions' | 'assets' | 'finance' | 'shop' | 'loans' | 'invest' | 'jobs' | 'messages' | 'menu' | 'map'
 interface Store {
@@ -12,14 +13,14 @@ interface Store {
   panel: Panel
   toasts: { id: number; text: string }[]
   paused: boolean
-  speed: 1 | 3 | 10
+  speed: Speed
   minigame: 'marker' | 'sort' | 'cook' | null
   settings: Settings
   hasSave: boolean
   saveWarning: boolean
   savedAt: number
   setPanel: (p: Panel) => void
-  setSpeed: (s: 1 | 3 | 10) => void
+  setSpeed: (s: 0.5 | 1 | 2) => void
   setPaused: (p: boolean) => void
   toast: (text: string) => void
   apply: (r: T.TResult) => void
