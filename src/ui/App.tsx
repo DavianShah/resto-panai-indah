@@ -363,8 +363,14 @@ function SortGame() {
   const base = SORT_SET[round % SORT_SET.length] ?? 'onion'
   const oddItem = SORT_SET[(round + 3) % SORT_SET.length] ?? 'chili'
   const odd = (round*3+1)%9
-  useEffect(()=>{ const t=setInterval(()=>setLeft((l)=>{ if(l<=1){ clearInterval(t); finish(score); return 0 } return l-1 }),1000); return ()=>clearInterval(t) },[finish,score])
-  const pick = (i:number)=>{ const s=score+(i===odd?4:0); setScore(s); if(round>=4) finish(s); else setRound(round+1) }
+  // score used to be a dependency, so every pick restarted the 35s timer.
+  // Read it through a ref and finish only once (the timer and the last
+  // round could both call finish).
+  const scoreRef = useRef(0); scoreRef.current = score
+  const finished = useRef(false)
+  const end = (s:number) => { if (finished.current) return; finished.current = true; finish(s) }
+  useEffect(()=>{ const t=setInterval(()=>setLeft((l)=>{ if(l<=1){ clearInterval(t); end(scoreRef.current); return 0 } return l-1 }),1000); return ()=>clearInterval(t) },[finish])
+  const pick = (i:number)=>{ if(finished.current) return; const s=score+(i===odd?4:0); setScore(s); if(round>=4) end(s); else setRound(round+1) }
   const { ref, dialogProps } = useModal<HTMLDivElement>(() => finish(score))
   return <div className="modal-backdrop"><div className="modal" {...dialogProps} aria-labelledby="sort-title" ref={ref}><h2 id="sort-title">Sortir Bahan</h2>
     <p>Klik bahan yang berbeda! Sisa {left} detik · skor {score}</p>

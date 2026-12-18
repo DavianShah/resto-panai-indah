@@ -268,12 +268,14 @@ function PourGame({ speed, half, done, live, sfx }: Ctx) {
       if (holding.current) {
         levelRef.current += 0.016 * speed
         setLevel(levelRef.current)
-        live(zoneScore(levelRef.current, target, half))
         if (levelRef.current >= 1.08) done(4)
       }
     }, 50)
     return () => clearInterval(id)
-  }, [speed, half, done])
+  }, [speed, done])
+  // live outside the interval: it is only needed while pouring, and calling
+  // it from inside the effect would make it a dependency again.
+  useEffect(() => { live(zoneScore(level, target, half)) }, [level])
   const start = () => { holding.current = true; if (sfx) playSfx('click') }
   const stop = () => { if (!holding.current) return; holding.current = false; done(zoneScore(levelRef.current, target, half)) }
   useKeys((code, down) => { if (code === 'Space') { if (down) start(); else stop() } })
@@ -286,7 +288,7 @@ function PourGame({ speed, half, done, live, sfx }: Ctx) {
       </div>
     </div>
     <p>{level > 0.95 ? 'Awas tumpah!' : 'Tahan tombol / Spasi, lepas di garis emas'}</p>
-    <button className="primary big" onPointerDown={start} onPointerUp={stop} onPointerLeave={stop}>TAHAN UNTUK TUANG</button>
+    <button className="primary big" onPointerDown={start} onPointerUp={stop} onPointerLeave={stop} onPointerCancel={stop}>TAHAN UNTUK TUANG</button>
   </>)
 }
 
@@ -408,7 +410,7 @@ function PoundGame({ speed, done, live, sfx }: Ctx) {
     beats.forEach((b, i) => {
       if (errorsRef.current[i] === null && Math.abs(t - b) < bestErr) { bestErr = Math.abs(t - b); best = i }
     })
-    if (best >= 0 && bestErr < 0.6) {
+    if (best >= 0 && bestErr < 0.75) {
       errorsRef.current = errorsRef.current.map((e, i) => (i === best ? t - (beats[best] ?? 0) : e))
       setErrors(errorsRef.current)
       setFlash(bestErr <= 0.1 ? 'Pas!' : bestErr <= 0.25 ? 'Bagus' : 'Meleset…')
@@ -439,7 +441,9 @@ function GrillGame({ speed, half, done, live, sfx }: Ctx) {
   useEffect(() => {
     let changed = false
     levels.forEach((lv, i) => {
-      if (lockedRef.current[i] === null && lv >= 1) { lockedRef.current[i] = 5; changed = true }
+      // Burnt: score it as the worst-case placement rather than an
+      // arbitrary 5, so the score reflects what the player did.
+      if (lockedRef.current[i] === null && lv >= 1) { lockedRef.current[i] = zoneScore(1, center, half + 0.05); changed = true }
     })
     if (changed) setLocked([...lockedRef.current])
     const doneScores = lockedRef.current.filter((s): s is number => s !== null)
@@ -459,7 +463,7 @@ function GrillGame({ speed, half, done, live, sfx }: Ctx) {
       {levels.map((lv, i) => (
         <button key={i} className={`grill-piece ${locked[i] !== null ? 'locked-piece' : ''}`} onClick={() => flip(i)}
           aria-label={`Ayam ${i + 1}, kematangan ${Math.round(lv * 100)} persen`}>
-          <span className="grill-emoji" style={{ filter: `brightness(${1.15 - lv * 0.55}) saturate(${1 + lv})` }}>🍗</span>
+          <span className="grill-art" style={{ filter: `brightness(${1.15 - lv * 0.55}) saturate(${1 + lv})` }}><FoodArt name="meat" /></span>
           <span className="cook-bar small">
             <span className="cook-zone gold" style={{ left: `${(center - half - 0.05) * 100}%`, width: `${(half + 0.05) * 200}%` }} />
             <span className="cook-marker" style={{ left: `${lv * 100}%` }} />
@@ -546,12 +550,14 @@ function TendernessGame({ speed, half, done, live, sfx }: Ctx) {
       if (holding.current) {
         levelRef.current += 0.015 * speed
         setLevel(levelRef.current)
-        live(zoneScore(levelRef.current, center, half))
         if (levelRef.current >= 1.05) done(5)
       }
     }, 50)
     return () => clearInterval(id)
-  }, [speed, half, done, live])
+  }, [speed, done])
+  // live outside the interval: it gets a new identity every parent render,
+  // so depending on it restarted the timer 10x a second.
+  useEffect(() => { live(zoneScore(level, center, half)) }, [level])
   const start = () => { holding.current = true; if (sfx) playSfx('fry') }
   const stop = () => { if (!holding.current) return; holding.current = false; done(zoneScore(levelRef.current, center, half)) }
   useKeys((code, down) => { if (code === 'Space') { if (down) start(); else stop() } })
@@ -559,6 +565,6 @@ function TendernessGame({ speed, half, done, live, sfx }: Ctx) {
     <div className="cook-visual"><FoodArt name="gulai_tunjang" /></div>
     <ZoneBar pos={Math.min(1, level + wobble)} center={center} half={half} label="Meter keempukan tunjang" />
     <p>{level < 0.5 ? 'Masih alot…' : level < 0.68 ? 'Mulai empuk…' : level <= 0.86 ? 'Empuk! Lepas sekarang!' : 'Hancur! Lepas!'}</p>
-    <button className="primary big" onPointerDown={start} onPointerUp={stop} onPointerLeave={stop}>TAHAN UNTUK REBUS</button>
+    <button className="primary big" onPointerDown={start} onPointerUp={stop} onPointerLeave={stop} onPointerCancel={stop}>TAHAN UNTUK REBUS</button>
   </>)
 }
