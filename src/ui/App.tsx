@@ -442,5 +442,7 @@ export function App() {
   </div>
 }
 function Toasts({toasts}:{toasts:{id:number;text:string}[]}) {
-  return <div className="toasts">{toasts.map((t)=><div key={t.id} className="toast">{t.text}</div>)}</div>
+  // Announce every toast to screen readers: events like stock alerts and
+  // "Selamat datang" carry information with no other accessible cue.
+  return <div className="toasts" role="status" aria-live="polite">{toasts.map((t)=><div key={t.id} className="toast">{t.text}</div>)}</div>
 }
