@@ -81,6 +81,11 @@ svg.icon { width: 21px; height: 21px; flex: none; }
 /* Canvas backing store is CSS x capped DPR; its CSS box always fills
    the viewport exactly (no letterbox bars at any aspect ratio). */
 .phaser-host canvas { display: block; width: 100% !important; height: 100% !important; touch-action: none; }
+.load-error { position: absolute; top: 12px; left: 50%; transform: translateX(-50%); z-index: 40;
+  display: flex; align-items: center; gap: 10px; background: var(--surface); color: var(--ink);
+  border: 1px solid var(--line); border-radius: 10px; padding: 8px 14px; font-size: 13px; font-weight: 600;
+  box-shadow: var(--shadow-sm); }
+.load-error button { min-height: 32px; padding: 4px 12px; border-radius: 8px; background: var(--accent); color: #fff; font-weight: 700; }
 .save-banner { position: absolute; top: 118px; left: 50%; transform: translateX(-50%); z-index: 30;
   background: var(--danger); color: #fff; padding: 9px 16px; border-radius: 10px;
   font-weight: 700; font-size: 14px; box-shadow: var(--shadow-sm); text-align: center; }

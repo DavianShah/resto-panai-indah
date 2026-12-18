@@ -36,10 +36,25 @@ export function GameCanvas() {
     let teardown: (() => void) | null = null
 
     void (async () => {
-      const [{ default: Phaser }, { WarungScene }] = await Promise.all([
-        import('phaser'),
-        import('./warung-scene'),
-      ])
+      // A failed lazy chunk (flaky mobile network, or a stale cached entry
+      // after a redeploy) used to leave the blue background forever with no
+      // way out but a refresh. Retry once, then surface the error.
+      const load = async () => {
+        try {
+          return await Promise.all([import('phaser'), import('./warung-scene')])
+        } catch {
+          await new Promise((r) => setTimeout(r, 1200))
+          return Promise.all([import('phaser'), import('./warung-scene')])
+        }
+      }
+      let mods
+      try {
+        mods = await load()
+      } catch (err) {
+        window.dispatchEvent(new CustomEvent('resto-load-error', { detail: String(err) }))
+        return
+      }
+      const [{ default: Phaser }, { WarungScene }] = mods
       if (disposed) return
       const dpr = renderDpr(cssW, cssH)
       game = new Phaser.Game({

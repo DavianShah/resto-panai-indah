@@ -20,10 +20,23 @@ const dayPart = (m: number) => m < 360 ? 'malam' : m < 600 ? 'pagi' : m < 1020 ?
 function Title() {
   const [name, setName] = useState('')
   const { newGame, continueGame, hasSave, refreshHasSave, importSave } = useGameStore()
+  // If the lazy Phaser chunk cannot load (flaky network, stale cache after a
+  // deploy), the backdrop stays empty; say so instead of showing a bare sky.
+  const [loadFailed, setLoadFailed] = useState(false)
   useEffect(() => { refreshHasSave() }, [refreshHasSave])
+  useEffect(() => {
+    const onErr = () => setLoadFailed(true)
+    window.addEventListener('resto-load-error', onErr)
+    return () => window.removeEventListener('resto-load-error', onErr)
+  }, [])
   return (
     <div className="title-screen">
       <div className="backdrop-canvas"><GameCanvas /></div>
+      {loadFailed && (
+        <div className="load-error" role="alert">
+          Kota gagal dimuat. <button onClick={() => location.reload()}>Muat ulang</button>
+        </div>
+      )}
       <div className="title-card">
         <svg className="gonjong" viewBox="0 0 120 46" aria-hidden="true"><path d="M2 46 Q5 28 10 13 Q15 28 21 29 Q27 28 32 20 Q38 29 46 29 Q54 26 60 2 Q66 26 74 29 Q82 29 88 20 Q93 28 99 29 Q105 28 110 13 Q115 28 118 46 Z" fill="#33241c"/><path d="M2 46 Q5 28 10 13 Q15 28 21 29 Q27 28 32 20 Q38 29 46 29 Q54 26 60 2 Q66 26 74 29 Q82 29 88 20 Q93 28 99 29 Q105 28 110 13 Q115 28 118 46" fill="none" stroke="#e5a823" strokeWidth="2"/><rect x="8" y="40" width="104" height="3" fill="#a8261d"/></svg>
         <h1>Resto<br/>Panai Indah</h1>
